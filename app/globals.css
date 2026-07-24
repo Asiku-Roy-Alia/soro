@@ -766,21 +766,23 @@ h3 {
   background: radial-gradient(circle at 33% 27%, #838a81 0 16%, #2d342e 54%, #090d0a 100%);
 }
 
+/* The count sits on the wood at the lower right, clear of the hollow. A circle
+   inscribed in its square cell leaves that corner empty, so the badge reads as
+   outside the hole without stealing any grid space from its neighbours. */
 .bead-count {
-  background: rgba(10, 20, 14, 0.82);
-  border-radius: 99px;
-  bottom: 4%;
-  color: #fff6e2;
+  background: rgba(12, 22, 16, 0.72);
+  border-radius: 6px;
+  bottom: 0;
+  color: #fbf3e2;
   font-family: var(--font-num);
   font-size: var(--fs-2xs);
   font-weight: 700;
-  left: 50%;
   line-height: 1;
-  min-width: 20px;
-  padding: 3px 5px;
+  min-width: 15px;
+  padding: 2px 4px;
   position: absolute;
+  right: -2%;
   text-align: center;
-  transform: translateX(-50%);
 }
 
 .pit--empty .bead-count {
@@ -1556,9 +1558,18 @@ footer p {
     min-height: 34px;
   }
 
+  /* At 34px a hole cannot give a legible numeral a corner of its own, so the
+     cluster is drawn tighter and the badge is pushed out into the gap. */
+  .bead-bed {
+    inset: 20%;
+  }
+
   .bead-count {
-    min-width: 17px;
-    padding: 2px 4px;
+    border-radius: 5px;
+    bottom: -6%;
+    min-width: 13px;
+    padding: 1px 3px;
+    right: -6%;
   }
 
   .rail {

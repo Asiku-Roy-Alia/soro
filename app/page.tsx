@@ -113,7 +113,7 @@ function beadSlots(count: number) {
     const angle = index * GOLDEN_ANGLE;
     return {
       x: 50 + radius * Math.cos(angle),
-      y: 46 + radius * Math.sin(angle),
+      y: 50 + radius * Math.sin(angle),
       rot: (index * 61) % 360,
     };
   });
