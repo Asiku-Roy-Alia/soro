@@ -52,36 +52,60 @@ const formatTime = (seconds: number) =>
     seconds % 60
   ).padStart(2, "0")}`;
 
+const noopSubscribe = () => () => {};
+
+/**
+ * True only after hydration. Everything below this gate reads the URL and
+ * localStorage in lazy initialisers, which is safe because those components
+ * never render on the server.
+ */
+function useHydrated() {
+  return useSyncExternalStore(
+    noopSubscribe,
+    () => true,
+    () => false
+  );
+}
+
+const readJoinCode = (): string | null => {
+  const code = new URLSearchParams(window.location.search).get("join");
+  return code ? code.toUpperCase() : null;
+};
+
+/**
+ * Per-tab, not per-browser: sessionStorage keeps a reload on the same seat
+ * while letting two tabs of one browser hold the two sides of a match, which
+ * is how anyone tests online play on a single machine.
+ */
+const readSavedSession = (): Session | null => {
+  try {
+    if (readJoinCode()) return null; // a share link always wins
+    const saved = window.sessionStorage.getItem(SESSION_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved) as Session;
+    return parsed.mode === "online" ? parsed : null;
+  } catch {
+    return null; // a corrupt saved session just means starting from the lobby
+  }
+};
+
 export default function Home() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [ready, setReady] = useState(false);
-  const [joinCode, setJoinCode] = useState<string | null>(null);
+  const hydrated = useHydrated();
+  if (!hydrated) return null;
+  return <App />;
+}
 
-  // Restore an online seat across reloads, and pick up ?join= from a share link.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get("join");
-    if (code) setJoinCode(code.toUpperCase());
-
-    try {
-      const saved = window.localStorage.getItem(SESSION_KEY);
-      if (saved && !code) {
-        const parsed = JSON.parse(saved) as Session;
-        if (parsed.mode === "online") setSession(parsed);
-      }
-    } catch {
-      // A corrupt saved session just means starting from the lobby.
-    }
-    setReady(true);
-  }, []);
+function App() {
+  const [joinCode, setJoinCode] = useState<string | null>(readJoinCode);
+  const [session, setSession] = useState<Session | null>(readSavedSession);
 
   const start = useCallback((next: Session) => {
     setSession(next);
     try {
       if (next.mode === "online") {
-        window.localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+        window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
       } else {
-        window.localStorage.removeItem(SESSION_KEY);
+        window.sessionStorage.removeItem(SESSION_KEY);
       }
     } catch {
       // Persistence is a convenience, not a requirement.
@@ -95,15 +119,21 @@ export default function Home() {
     setSession(null);
     setJoinCode(null);
     try {
-      window.localStorage.removeItem(SESSION_KEY);
+      window.sessionStorage.removeItem(SESSION_KEY);
     } catch {
       // Nothing to clean up.
     }
   }, []);
 
-  if (!ready) return null;
-  if (!session) return <Shell><Lobby onStart={start} initialCode={joinCode} /></Shell>;
-  return <Shell><Game session={session} onLeave={leave} /></Shell>;
+  return (
+    <Shell>
+      {session ? (
+        <Game session={session} onLeave={leave} />
+      ) : (
+        <Lobby onStart={start} initialCode={joinCode} />
+      )}
+    </Shell>
+  );
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -170,11 +200,10 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
   const soro = useSoro(session);
-  const [showResult, setShowResult] = useState(false);
 
-  useEffect(() => {
-    if (soro.winner) setShowResult(true);
-  }, [soro.winner]);
+  // Derived rather than stored, so finishing a match cannot race an effect.
+  const [dismissedResult, setDismissedResult] = useState(false);
+  const showResult = Boolean(soro.winner) && !dismissedResult;
 
   const columns = Array.from({ length: 8 }, (_, index) => index + 1);
 
@@ -310,11 +339,10 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
           presence={presenceFor("black")}
         />
 
-        <div className="table-body" ref={soro.arenaRef}>
+        <div className="table-body" data-soro-arena>
           <Basket
             player="black"
             count={soro.baskets.black}
-            registerNode={soro.registerBasket}
           />
 
           <div className="board-frame">
@@ -358,7 +386,6 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
                         landing={soro.lastLanding === key}
                         trail={soro.trailStrength.get(key) ?? 0}
                         preview={previewFor(key)}
-                        registerNode={soro.registerPit}
                         onSelect={soro.play}
                         onPreview={soro.showPreview}
                         onPreviewEnd={soro.clearPreview}
@@ -380,10 +407,9 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
           <Basket
             player="white"
             count={soro.baskets.white}
-            registerNode={soro.registerBasket}
           />
 
-          <div className="flying-bead" ref={soro.beadRef} aria-hidden="true" />
+          <div className="flying-bead" data-soro-bead aria-hidden="true" />
         </div>
 
         <Rail
@@ -618,10 +644,13 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
                 </div>
               )}
               {session.mode !== "online" ? (
-                <button className="primary-button" onClick={() => {
-                  soro.restart();
-                  setShowResult(false);
-                }}>
+                <button
+                  className="primary-button"
+                  onClick={() => {
+                    soro.restart();
+                    setDismissedResult(false);
+                  }}
+                >
                   Play again
                 </button>
               ) : (
@@ -631,7 +660,7 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
               )}
               <button
                 className="primary-button primary-button--ghost"
-                onClick={() => setShowResult(false)}
+                onClick={() => setDismissedResult(true)}
               >
                 Look at the final board
               </button>

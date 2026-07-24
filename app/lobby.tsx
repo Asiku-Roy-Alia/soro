@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { PLAYER_COLOUR, PLAYER_NAME, type Player } from "./game-engine";
 import { AI_LEVELS, type RemoteMatch, type Session } from "./use-soro";
 
@@ -18,7 +18,14 @@ export function Lobby({
   const [panel, setPanel] = useState<Panel>(initialCode ? "online" : "home");
   const [levelId, setLevelId] = useState(2);
   const [humanSeat, setHumanSeat] = useState<Player>("white");
-  const [name, setName] = useState("");
+  // Safe as a lazy initialiser: the lobby only ever renders after hydration.
+  const [name, setName] = useState(() => {
+    try {
+      return window.localStorage.getItem("soro-name") ?? "";
+    } catch {
+      return "";
+    }
+  });
   const [code, setCode] = useState(initialCode ?? "");
   const [stake, setStake] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -28,15 +35,6 @@ export function Lobby({
     token: string;
     seat: Player;
   } | null>(null);
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("soro-name");
-      if (saved) setName(saved);
-    } catch {
-      // No stored name; the field simply starts empty.
-    }
-  }, []);
 
   const rememberName = (value: string) => {
     setName(value);

@@ -1,8 +1,39 @@
 # SORO
 
 SORO is a traditional Lugbara board game implemented as a self-hosted Next.js
-website. The current build is deliberately local multiplayer so one person can
-play both seats while the rules are refined.
+website.
+
+## Ways to play
+
+- **Online against another person.** One player opens a match and gets a
+  six-character code and a share link; the other joins from their own device.
+  The server owns the board — clients send only the hole they lifted, and every
+  rule check, the resulting position and the capture count are computed
+  server-side, so a match cannot be won by a doctored client. Moves travel over
+  server-sent events, and an opponent's run is replayed bead by bead on your
+  board exactly as your own is. A reload rejoins the same seat.
+- **Against the computer**, at four strengths (see below).
+- **Hotseat**, both sides on one screen, for teaching the game or checking a
+  rule by hand.
+
+## The computer opponents
+
+The engine is negamax with alpha-beta, iterative deepening, a transposition
+table, killer moves and capture-ordered children. It runs in a Web Worker, so
+even the longest think never freezes the board. The evaluation is
+material-dominant with positional terms for the capture gate: a loaded
+inner-row hole is a door the opponent can come through, and emptying it seals
+the column behind.
+
+| Level | Reach from the opening | Character |
+| --- | --- | --- |
+| Novice | plays at random | misses most captures |
+| Casual | depth 3 | takes what is offered, overlooks replies |
+| Strong | depth 8 in ~25ms | defends its inner row |
+| Master | depth 14, ~1.9M nodes in 3s | searches for a forced win |
+
+Measured over colour-balanced self-play: Casual beats Novice 83%, Strong beats
+both 100%, and Master beats Strong 100%.
 
 ## Game rules currently implemented
 
@@ -59,7 +90,16 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+Open `http://localhost:3000`. To try online play on one machine, open the share
+link in a second tab — the seat is held in `sessionStorage`, so each tab keeps
+its own side.
+
+### Requirements
+
+Node 22.5 or newer (24 recommended). Match state is stored in SQLite through
+Node's built-in `node:sqlite` driver, so there is no native build step and
+nothing extra to install. The database file defaults to `./data/soro.db`; set
+`SORO_DB_PATH` to put it somewhere durable.
 
 For a production-like local run:
 
@@ -87,9 +127,12 @@ There is no simulated-success fallback.
 
 ## Production work still required
 
-Before accepting public real-money matches, add persistent match/payment
-records, authenticated player accounts, verified event reconciliation,
-age/identity controls, dispute handling, and the provider-confirmed
-disbursement endpoint and transaction-fee schedule. The public Silicon Pay
-collection guide does not document the winner-payout endpoint, so the current
-build does not invent one.
+Matches, seats and move history are now persisted, and a seat is only marked
+funded after the server re-checks the reference with the provider — a client
+cannot claim to have paid. Still outstanding before public real-money matches:
+authenticated player accounts, webhook-driven reconciliation rather than
+client-initiated confirmation, age and identity controls, dispute handling, and
+the provider-confirmed disbursement endpoint and transaction-fee schedule. The
+public Silicon Pay collection guide does not document the winner-payout
+endpoint, so the current build does not invent one — the result is recorded,
+but paying the winner out is still a manual step.

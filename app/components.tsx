@@ -51,7 +51,6 @@ export function Pit({
   landing,
   trail,
   preview,
-  registerNode,
   onSelect,
   onPreview,
   onPreviewEnd,
@@ -64,7 +63,6 @@ export function Pit({
   landing: boolean;
   trail: number;
   preview: PreviewKind;
-  registerNode: (key: string, node: HTMLButtonElement | null) => void;
   onSelect: (pit: PitRef) => void;
   onPreview: (pit: PitRef) => void;
   onPreviewEnd: () => void;
@@ -89,7 +87,6 @@ export function Pit({
 
   return (
     <button
-      ref={(node) => registerNode(key, node)}
       className={classes}
       style={
         {
@@ -138,11 +135,9 @@ export function Pit({
 export function Basket({
   player,
   count,
-  registerNode,
 }: {
   player: Player;
   count: number;
-  registerNode: (player: Player, node: HTMLDivElement | null) => void;
 }) {
   return (
     <div className={`basket basket--${player}`}>
@@ -152,7 +147,7 @@ export function Basket({
       </div>
       <div
         className="basket-trough"
-        ref={(node) => registerNode(player, node)}
+        data-soro-basket={player}
         role="img"
         aria-label={`${PLAYER_NAME[player]} has captured ${count} beads`}
       >

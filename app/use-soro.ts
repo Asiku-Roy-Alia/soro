@@ -15,6 +15,7 @@ import {
   type MovePlan,
   type PitRef,
   type Player,
+  type RowName,
 } from "./game-engine";
 import { AiClient } from "./engine/ai-client";
 import { SIDE_OF, boardToCells, pitRefOfCell } from "./engine/position";
@@ -34,6 +35,28 @@ export type Session =
       seat: Player;
       stake: number;
     };
+
+/**
+ * The animation needs four DOM handles: the arena it measures against, the
+ * bead in flight, and whichever hole and basket a step touches.
+ *
+ * They are looked up from the document rather than held in refs. Refs would
+ * have to be created by the component and passed in, and the React Compiler
+ * cannot then prove that writing to the nodes behind them is safe — it reports
+ * every field of the hook's return as a ref access. There is exactly one board
+ * on the page, the lookups only run inside the animation loop (a couple per
+ * second), and the markup already carries the attributes.
+ */
+const arenaElement = () =>
+  document.querySelector<HTMLElement>("[data-soro-arena]");
+
+const beadElement = () => document.querySelector<HTMLElement>("[data-soro-bead]");
+
+const pitElement = (key: string) =>
+  document.querySelector<HTMLElement>(`[data-testid="pit-${key}"]`);
+
+const basketElement = (player: Player) =>
+  document.querySelector<HTMLElement>(`[data-soro-basket="${player}"]`);
 
 export type MatchStats = {
   moves: number;
@@ -108,6 +131,11 @@ const prefersReducedMotion = () =>
   typeof window !== "undefined" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+const parsePit = (key: string): PitRef => ({
+  row: key[0] as RowName,
+  column: Number(key[1]),
+});
+
 type Snapshot = {
   board: Board;
   turn: Player;
@@ -142,9 +170,7 @@ export function useSoro(session: Session) {
     white: 0,
   });
   const [winner, setWinner] = useState<Player | null>(null);
-  const [endReason, setEndReason] = useState<"eliminated" | "resigned" | null>(
-    null
-  );
+  const [endReason, setEndReason] = useState<"eliminated" | "resigned" | null>(null);
   const [stats, setStats] = useState<MatchStats>(EMPTY_STATS);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [animating, setAnimating] = useState(false);
@@ -160,7 +186,6 @@ export function useSoro(session: Session) {
   const [soundOn, setSoundOn] = useState(true);
   const [speed, setSpeed] = useState<Speed>("natural");
   const [undoStack, setUndoStack] = useState<Snapshot[]>([]);
-  const [thinking, setThinking] = useState(false);
   const [remote, setRemote] = useState<RemoteMatch | null>(null);
   const [connection, setConnection] = useState<"connecting" | "live" | "lost">(
     "connecting"
@@ -171,14 +196,21 @@ export function useSoro(session: Session) {
 
   const animationToken = useRef(0);
   const audioContext = useRef<AudioContext | null>(null);
-  const arenaRef = useRef<HTMLDivElement>(null);
-  const beadRef = useRef<HTMLDivElement>(null);
-  const pitNodes = useRef(new Map<string, HTMLButtonElement>());
-  const basketNodes = useRef(new Map<Player, HTMLDivElement>());
   const aiClient = useRef<AiClient | null>(null);
+
+  /**
+   * The authoritative online position, kept in refs rather than read from
+   * state. Two moves can land in quick succession, and React will not have
+   * committed the first before the second is reconciled.
+   */
+  const liveBoard = useRef<Board>(createBoard());
+  const liveFirstTurns = useRef<Record<Player, boolean>>({
+    black: true,
+    white: true,
+  });
   const animatedPly = useRef(0);
-  const boardRef = useRef(board);
-  boardRef.current = board;
+  const draining = useRef(false);
+  const pendingRemote = useRef<RemoteMatch | null>(null);
 
   const isOnline = session.mode === "online";
   const aiSeat: Player | null =
@@ -198,22 +230,6 @@ export function useSoro(session: Session) {
     aiClient.current = client;
     return () => client.dispose();
   }, []);
-
-  const registerPit = useCallback(
-    (key: string, node: HTMLButtonElement | null) => {
-      if (node) pitNodes.current.set(key, node);
-      else pitNodes.current.delete(key);
-    },
-    []
-  );
-
-  const registerBasket = useCallback(
-    (player: Player, node: HTMLDivElement | null) => {
-      if (node) basketNodes.current.set(player, node);
-      else basketNodes.current.delete(player);
-    },
-    []
-  );
 
   const legal = useMemo(
     () => new Set(legalStarts(board, turn, firstTurns[turn]).map(pitKey)),
@@ -237,13 +253,16 @@ export function useSoro(session: Session) {
     [board]
   );
 
-  const timing =
-    speed === "natural"
-      ? { pickup: 520, drop: 380, capture: 190 }
-      : { pickup: 200, drop: 130, capture: 80 };
+  const timing = useMemo(
+    () =>
+      speed === "natural"
+        ? { pickup: 520, drop: 380, capture: 190 }
+        : { pickup: 200, drop: 130, capture: 80 },
+    [speed]
+  );
 
   const centreOf = useCallback((node: Element | undefined | null) => {
-    const arena = arenaRef.current;
+    const arena = arenaElement();
     if (!node || !arena) return null;
     const box = node.getBoundingClientRect();
     const frame = arena.getBoundingClientRect();
@@ -260,7 +279,7 @@ export function useSoro(session: Session) {
       duration: number,
       colour: Player
     ) => {
-      const bead = beadRef.current;
+      const bead = beadElement();
       if (!bead || !from || !to || prefersReducedMotion()) return;
       bead.className = `flying-bead flying-bead--${colour}`;
       bead.style.transition = "none";
@@ -274,7 +293,7 @@ export function useSoro(session: Session) {
   );
 
   const hideBead = useCallback(() => {
-    const bead = beadRef.current;
+    const bead = beadElement();
     if (bead) bead.style.opacity = "0";
   }, []);
 
@@ -341,8 +360,8 @@ export function useSoro(session: Session) {
         } else if (step.kind === "drop") {
           setPhase(`One bead into ${key}.`);
           placeBead(
-            centreOf(pitNodes.current.get(origin)),
-            centreOf(pitNodes.current.get(key)),
+            centreOf(pitElement(origin)),
+            centreOf(pitElement(key)),
             timing.drop,
             player
           );
@@ -359,8 +378,8 @@ export function useSoro(session: Session) {
           setActivePit(key);
           setPhase(`${PLAYER_NAME[player]} takes a bead from ${key}.`);
           placeBead(
-            centreOf(pitNodes.current.get(key)),
-            centreOf(basketNodes.current.get(player)),
+            centreOf(pitElement(key)),
+            centreOf(basketElement(player)),
             timing.capture,
             otherPlayer(player)
           );
@@ -384,7 +403,7 @@ export function useSoro(session: Session) {
       setLastLanding(pitKey(plan.landing));
       return true;
     },
-    [centreOf, hideBead, placeBead, playSound, timing.capture, timing.drop, timing.pickup]
+    [centreOf, hideBead, placeBead, playSound, timing]
   );
 
   const recordMove = useCallback(
@@ -413,12 +432,14 @@ export function useSoro(session: Session) {
     []
   );
 
-  /** Local (hotseat and versus-computer) move application. */
+  // ---- Local play (hotseat and versus computer) -------------------------
+
   const runLocalMove = useCallback(
     async (start: PitRef) => {
       if (animating || winner) return;
       const player = turn;
-      if (!legalStarts(board, player, firstTurns[player]).some((pit) => pitKey(pit) === pitKey(start))) {
+      const startKey = pitKey(start);
+      if (!legalStarts(board, player, firstTurns[player]).some((pit) => pitKey(pit) === startKey)) {
         return;
       }
 
@@ -439,10 +460,8 @@ export function useSoro(session: Session) {
       const eliminated = totalForPlayer(plan.board, next) === 0;
 
       setBoard(plan.board);
-      setBaskets((current) => ({
-        ...current,
-        [player]: current[player] + plan.captured,
-      }));
+      // The basket is not topped up here: animatePlan banks each captured bead
+      // as it flies, so by this point it already holds them all.
       setFirstTurns((current) => ({ ...current, [player]: false }));
       recordMove(plan, player, start, note);
 
@@ -476,70 +495,111 @@ export function useSoro(session: Session) {
     ]
   );
 
-  /** Online: the server decides, then we replay its decision on this board. */
-  const runRemoteMove = useCallback(
+  const runLocalMoveRef = useRef(runLocalMove);
+  useEffect(() => {
+    runLocalMoveRef.current = runLocalMove;
+  }, [runLocalMove]);
+
+  // ---- Online reconciliation --------------------------------------------
+
+  /**
+   * Fold one server state into this board. If it carries a move we have not
+   * played out yet, animate it first so a remote move looks like a local one,
+   * then snap to the server's position either way.
+   */
+  const reconcile = useCallback(
     async (match: RemoteMatch) => {
+      setRemote(match);
       const move = match.lastMove;
-      if (!move || move.ply <= animatedPly.current) return;
-      animatedPly.current = move.ply;
 
-      const player = move.seat;
-      const start: PitRef = {
-        row: move.from[0] as PitRef["row"],
-        column: Number(move.from[1]),
-      };
+      if (move && move.ply > animatedPly.current) {
+        animatedPly.current = move.ply;
+        const player = move.seat;
+        const start = parsePit(move.from);
+        const token = animationToken.current + 1;
+        animationToken.current = token;
 
-      const token = animationToken.current + 1;
-      animationToken.current = token;
+        let plan: MovePlan | null = null;
+        try {
+          plan = planMove(
+            liveBoard.current,
+            player,
+            start,
+            liveFirstTurns.current[player]
+          );
+        } catch {
+          plan = null; // Out of step with the server; the snap below recovers.
+        }
 
-      let plan: MovePlan | null = null;
-      try {
-        plan = planMove(boardRef.current, player, start, firstTurnsBefore(match, player));
-      } catch {
-        plan = null;
+        if (plan) {
+          const finished = await animatePlan(plan, player, start, token);
+          if (!finished) return;
+          recordMove(plan, player, start, describeOutcome(plan, player));
+        }
       }
 
-      if (plan) {
-        const finished = await animatePlan(plan, player, start, token);
-        if (!finished) return;
-        recordMove(plan, player, start, describeOutcome(plan, player));
-      }
+      liveBoard.current = match.board;
+      liveFirstTurns.current = match.firstTurns;
 
-      // The server's board is the truth; snap to it either way.
       setBoard(match.board);
-      setBaskets(match.baskets);
-      setFirstTurns(match.firstTurns);
       setTurn(match.turn);
-      setLastLanding(move.to);
+      setFirstTurns(match.firstTurns);
+      setBaskets(match.baskets);
       setAnimating(false);
+      if (move) setLastLanding(move.to);
 
       if (match.status === "finished" && match.winner) {
         setWinner(match.winner);
         setEndReason(match.endReason);
         setPhase(
           match.endReason === "resigned"
-            ? `${PLAYER_NAME[otherPlayer(match.winner)]} resigned. ${PLAYER_NAME[match.winner]} wins.`
+            ? `${PLAYER_NAME[otherPlayer(match.winner)]} resigned. ${
+                PLAYER_NAME[match.winner]
+              } wins.`
             : `${PLAYER_NAME[match.winner]} wins — no beads left.`
         );
-      } else {
+      } else if (match.status === "waiting") {
+        setPhase("Waiting for an opponent to join with the match code.");
+      } else if (move) {
         setPhase(
-          `${describeOutcome(plan ?? ({ captured: move.captured } as MovePlan), player)} ${
+          `${move.captured > 0 ? `${move.captured} beads taken.` : "No capture."} ${
             PLAYER_NAME[match.turn]
           } to move.`
         );
         playSound("turn");
+      } else {
+        setPhase(
+          `Both seats are taken. ${PLAYER_NAME[match.turn]} opens from row ${innerRow(
+            match.turn
+          )}.`
+        );
       }
     },
     [animatePlan, playSound, recordMove]
   );
 
-  /** The move that just landed was played while that seat still had its flag. */
-  const firstTurnsBefore = (match: RemoteMatch, player: Player) =>
-    match.moveCount <= 2 && !match.firstTurns[player]
-      ? true
-      : match.firstTurns[player];
+  const reconcileRef = useRef(reconcile);
+  useEffect(() => {
+    reconcileRef.current = reconcile;
+  }, [reconcile]);
 
-  // ---- Online transport -------------------------------------------------
+  /** Serialise incoming states: only ever one animation at a time. */
+  const enqueueRemote = useCallback((match: RemoteMatch) => {
+    pendingRemote.current = match;
+    if (draining.current) return;
+    draining.current = true;
+    void (async () => {
+      try {
+        while (pendingRemote.current) {
+          const next = pendingRemote.current;
+          pendingRemote.current = null;
+          await reconcileRef.current(next);
+        }
+      } finally {
+        draining.current = false;
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     if (session.mode !== "online") return;
@@ -556,18 +616,20 @@ export function useSoro(session: Session) {
         if (cancelled) return;
         setConnection("live");
         try {
-          setRemote(JSON.parse((event as MessageEvent).data) as RemoteMatch);
+          enqueueRemote(JSON.parse((event as MessageEvent).data) as RemoteMatch);
         } catch {
           // A malformed frame is not worth tearing the stream down for.
         }
       });
-      source.onopen = () => !cancelled && setConnection("live");
-      source.onerror = () => {
+      source.addEventListener("open", () => {
+        if (!cancelled) setConnection("live");
+      });
+      source.addEventListener("error", () => {
         if (cancelled) return;
         setConnection("lost");
         source?.close();
         retry = setTimeout(connect, 2500);
-      };
+      });
     };
 
     connect();
@@ -576,79 +638,49 @@ export function useSoro(session: Session) {
       source?.close();
       if (retry) clearTimeout(retry);
     };
-  }, [session]);
-
-  // Drive the board from whatever the server last said.
-  useEffect(() => {
-    if (!remote || session.mode !== "online") return;
-    if (animating) return;
-
-    if (remote.lastMove && remote.lastMove.ply > animatedPly.current) {
-      void runRemoteMove(remote);
-      return;
-    }
-
-    // No new move: reconcile quietly (covers joins, resignations, reloads).
-    setBoard(remote.board);
-    setTurn(remote.turn);
-    setFirstTurns(remote.firstTurns);
-    setBaskets(remote.baskets);
-    if (remote.status === "finished" && remote.winner) {
-      setWinner(remote.winner);
-      setEndReason(remote.endReason);
-      if (remote.endReason === "resigned") {
-        setPhase(
-          `${PLAYER_NAME[otherPlayer(remote.winner)]} resigned. ${PLAYER_NAME[remote.winner]} wins.`
-        );
-      }
-    } else if (remote.status === "waiting") {
-      setPhase("Waiting for an opponent to join with the match code.");
-    }
-  }, [animating, remote, runRemoteMove, session.mode]);
+  }, [enqueueRemote, session]);
 
   // ---- Computer opponent ------------------------------------------------
 
+  // Derived, not stored: if it is the machine's turn and nothing is moving on
+  // the board, it is thinking.
+  const thinking =
+    session.mode === "computer" &&
+    aiSeat !== null &&
+    turn === aiSeat &&
+    !winner &&
+    !animating;
+
   useEffect(() => {
     if (session.mode !== "computer" || !aiSeat) return;
-    if (winner || animating || thinking || turn !== aiSeat) return;
+    if (winner || animating || turn !== aiSeat) return;
 
     let cancelled = false;
-    setThinking(true);
-
-    const flags =
-      (firstTurns.black ? 1 << SIDE_OF.black : 0) |
-      (firstTurns.white ? 1 << SIDE_OF.white : 0);
-
-    const think = async () => {
+    void (async () => {
+      const client = aiClient.current;
+      if (!client) return;
+      const flags =
+        (firstTurns.black ? 1 << SIDE_OF.black : 0) |
+        (firstTurns.white ? 1 << SIDE_OF.white : 0);
       try {
-        const thought = await aiClient.current?.think(
+        const thought = await client.think(
           boardToCells(board),
           SIDE_OF[aiSeat],
           flags,
           session.levelId,
           Math.floor(Math.random() * 0xffffffff)
         );
-        if (cancelled) return;
-        setThinking(false);
-        if (thought?.move != null) {
-          await runLocalMove(pitRefOfCell(thought.move));
-        }
+        if (cancelled || thought?.move == null) return;
+        await runLocalMoveRef.current(pitRefOfCell(thought.move));
       } catch {
-        if (!cancelled) {
-          setThinking(false);
-          setError("The opponent could not find a move.");
-        }
+        if (!cancelled) setError("The opponent could not find a move.");
       }
-    };
+    })();
 
-    void think();
     return () => {
       cancelled = true;
     };
-    // runLocalMove is intentionally omitted: it changes on every board update,
-    // and re-running this effect mid-think would start a second search.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aiSeat, animating, board, firstTurns, session, thinking, turn, winner]);
+  }, [aiSeat, animating, board, firstTurns, session, turn, winner]);
 
   // ---- Actions ----------------------------------------------------------
 
@@ -674,11 +706,9 @@ export function useSoro(session: Session) {
           if (!data.ok || !data.match) {
             throw new Error(data.message || "That move was rejected.");
           }
-          setRemote(data.match);
+          enqueueRemote(data.match);
         } catch (caught) {
-          setError(
-            caught instanceof Error ? caught.message : "That move was rejected."
-          );
+          setError(caught instanceof Error ? caught.message : "That move was rejected.");
         }
         return;
       }
@@ -686,7 +716,7 @@ export function useSoro(session: Session) {
       if (session.mode === "computer" && turn !== session.humanSeat) return;
       await runLocalMove(pit);
     },
-    [animating, runLocalMove, session, turn, winner]
+    [animating, enqueueRemote, runLocalMove, session, turn, winner]
   );
 
   const resign = useCallback(async () => {
@@ -699,7 +729,7 @@ export function useSoro(session: Session) {
           body: JSON.stringify({ token: session.token }),
         });
         const data = (await response.json()) as { ok?: boolean; match?: RemoteMatch };
-        if (data.ok && data.match) setRemote(data.match);
+        if (data.ok && data.match) enqueueRemote(data.match);
       } catch {
         setError("Could not reach the server to resign.");
       }
@@ -708,17 +738,17 @@ export function useSoro(session: Session) {
 
     const resigned = session.mode === "computer" ? session.humanSeat : turn;
     animationToken.current += 1;
+    aiClient.current?.abandonAll();
     hideBead();
     setWinner(otherPlayer(resigned));
     setEndReason("resigned");
     setAnimating(false);
-    setThinking(false);
     setActivePit(null);
     setHand(0);
     setPhase(
       `${PLAYER_NAME[resigned]} resigned. ${PLAYER_NAME[otherPlayer(resigned)]} wins.`
     );
-  }, [hideBead, session, turn, winner]);
+  }, [enqueueRemote, hideBead, session, turn, winner]);
 
   const undo = useCallback(() => {
     if (isOnline || animating || undoStack.length === 0) return;
@@ -730,10 +760,7 @@ export function useSoro(session: Session) {
     let index = 0;
     let snapshot = undoStack[0];
     if (session.mode === "computer") {
-      while (
-        index < undoStack.length - 1 &&
-        undoStack[index].turn !== session.humanSeat
-      ) {
+      while (index < undoStack.length - 1 && snapshot.turn !== session.humanSeat) {
         index += 1;
         snapshot = undoStack[index];
       }
@@ -752,7 +779,6 @@ export function useSoro(session: Session) {
     setLastLanding(null);
     setTrail([]);
     setPreviewState(null);
-    setThinking(false);
     setHand(0);
   }, [animating, hideBead, isOnline, session, undoStack]);
 
@@ -771,7 +797,6 @@ export function useSoro(session: Session) {
     setLog([]);
     setUndoStack([]);
     setAnimating(false);
-    setThinking(false);
     setActivePit(null);
     setLastLanding(null);
     setTrail([]);
@@ -832,7 +857,6 @@ export function useSoro(session: Session) {
   );
 
   return {
-    // state
     board,
     turn,
     firstTurns,
@@ -862,12 +886,6 @@ export function useSoro(session: Session) {
     error,
     remote,
     connection,
-    // refs
-    arenaRef,
-    beadRef,
-    registerPit,
-    registerBasket,
-    // actions
     play,
     resign,
     undo,
