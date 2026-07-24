@@ -1,15 +1,63 @@
+import {
+  createCipheriv,
+  timingSafeEqual,
+} from "node:crypto";
 import { NextResponse } from "next/server";
 
-export async function POST(request: Request) {
-  const payload = await request.json().catch(() => null);
+export const runtime = "nodejs";
 
-  if (!payload) {
-    return NextResponse.json({ received: false }, { status: 400 });
+function siliconPayHash(reference: string, secret: string) {
+  const key = Buffer.alloc(32);
+  Buffer.from(secret).copy(key, 0, 0, 32);
+  const cipher = createCipheriv("aes-256-ecb", key, null);
+  cipher.setAutoPadding(true);
+  return Buffer.concat([
+    cipher.update(reference, "utf8"),
+    cipher.final(),
+  ]).toString("base64");
+}
+
+export async function POST(request: Request) {
+  const payload = (await request.json().catch(() => null)) as
+    | Record<string, unknown>
+    | null;
+  const secret = process.env.SILICON_PAY_SECRET_KEY;
+
+  if (!payload || !secret) {
+    return NextResponse.json(
+      { received: false, verified: false },
+      { status: 400 }
+    );
   }
 
-  // A production deployment must verify the provider's secure_hash before
-  // changing match or payout state. The public guide requires this check, but
-  // live settlement remains disabled until merchant-specific webhook fields
-  // and a payout endpoint are confirmed by Silicon Pay.
-  return NextResponse.json({ received: true, settlement: "pending-verification" });
+  const reference = String(
+    payload.txRef ||
+      payload.reference ||
+      payload.transaction_reference ||
+      ""
+  );
+  const secureHash = String(payload.secure_hash || "");
+
+  if (!reference || !secureHash) {
+    return NextResponse.json(
+      { received: false, verified: false },
+      { status: 400 }
+    );
+  }
+
+  const expected = Buffer.from(siliconPayHash(reference, secret));
+  const supplied = Buffer.from(secureHash);
+  const verified =
+    expected.length === supplied.length && timingSafeEqual(expected, supplied);
+
+  if (!verified) {
+    return NextResponse.json(
+      { received: false, verified: false },
+      { status: 401 }
+    );
+  }
+
+  // A database-backed production host should persist this verified event and
+  // reconcile it with the status endpoint before unlocking a paid match.
+  return NextResponse.json({ received: true, verified: true });
 }

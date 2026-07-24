@@ -1,17 +1,6 @@
 import type { Metadata } from "next";
-import { DM_Sans, Fraunces } from "next/font/google";
 import { headers } from "next/headers";
 import "./globals.css";
-
-const sans = DM_Sans({
-  variable: "--font-sans",
-  subsets: ["latin"],
-});
-
-const heading = Fraunces({
-  variable: "--font-heading",
-  subsets: ["latin"],
-});
 
 export async function generateMetadata(): Promise<Metadata> {
   const requestHeaders = await headers();
@@ -20,18 +9,18 @@ export async function generateMetadata(): Promise<Metadata> {
   const imageUrl = `${protocol}://${host}/og.png`;
 
   return {
-    title: "Sente — Sow, Relay & Capture",
+    title: "SORO — Traditional Lugbara Board Game",
     description:
-      "Play an omweso-inspired Ugandan board game and explore a safe Silicon Pay mobile-money integration demo.",
+      "Play SORO locally: lift, sow, relay and capture across a traditional four-row Lugbara board.",
     openGraph: {
-      title: "Sente — Sow, Relay & Capture",
-      description: "A Ugandan classic, rebuilt for the web.",
-      images: [{ url: imageUrl, width: 1672, height: 941, alt: "Sente game board" }],
+      title: "SORO — Follow Your Left",
+      description: "A traditional Lugbara board game, rebuilt for multiplayer.",
+      images: [{ url: imageUrl, width: 1536, height: 1024, alt: "SORO board game" }],
     },
     twitter: {
       card: "summary_large_image",
-      title: "Sente — Sow, Relay & Capture",
-      description: "Pick. Sow left. Capture across.",
+      title: "SORO — Traditional Lugbara Board Game",
+      description: "Lift the beads. Follow your left.",
       images: [imageUrl],
     },
   };
@@ -44,7 +33,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${sans.variable} ${heading.variable}`}>{children}</body>
+      <body>{children}</body>
     </html>
   );
 }

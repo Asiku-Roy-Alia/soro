@@ -1,177 +1,152 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  PLAYER_COLOUR,
+  PLAYER_NAME,
+  ROWS,
+  applyStep,
+  createBoard,
+  innerRow,
+  legalStarts,
+  pitKey,
+  planMove,
+  type Board,
+  type PitRef,
+  type Player,
+} from "./game-engine";
 
-type Player = "white" | "black";
-type Opponent = "friend" | "ai";
 type MatchMode = "free" | "paid";
-type Board = Record<Player, number[]>;
+type Winner = Player | "draw" | null;
+type SeatStatus = "idle" | "requesting" | "pending" | "paid";
+type Speed = "natural" | "quick";
 
-type MoveResult = {
-  board: Board;
-  landing: number;
-  captured: number;
-  relayCount: number;
+type MatchStats = {
+  moves: number;
+  beadsSown: number;
+  relays: number;
+  captures: number;
+  longestRun: number;
 };
 
-const PLAYER_LABEL: Record<Player, string> = {
-  white: "Ivory",
-  black: "Onyx",
+const EMPTY_STATS: MatchStats = {
+  moves: 0,
+  beadsSown: 0,
+  relays: 0,
+  captures: 0,
+  longestRun: 0,
 };
 
-const rows = {
-  blackOuter: [7, 6, 5, 4, 3, 2, 1, 0],
-  blackInner: [15, 14, 13, 12, 11, 10, 9, 8],
-  whiteInner: [8, 9, 10, 11, 12, 13, 14, 15],
-  whiteOuter: [0, 1, 2, 3, 4, 5, 6, 7],
-};
+const otherPlayer = (player: Player): Player =>
+  player === "white" ? "black" : "white";
 
-function freshBoard(): Board {
-  return {
-    white: Array(16).fill(2),
-    black: Array(16).fill(2),
-  };
-}
+const ownerForRow = (row: string): Player =>
+  row === "A" || row === "B" ? "black" : "white";
 
-function other(player: Player): Player {
-  return player === "white" ? "black" : "white";
-}
+const formatTime = (seconds: number) =>
+  `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(
+    seconds % 60
+  ).padStart(2, "0")}`;
 
-function totalSeeds(pits: number[]) {
-  return pits.reduce((sum, value) => sum + value, 0);
-}
-
-function playMove(board: Board, player: Player, start: number): MoveResult {
-  const nextBoard: Board = {
-    white: [...board.white],
-    black: [...board.black],
-  };
-  const own = nextBoard[player];
-  const rival = nextBoard[other(player)];
-  let hand = own[start];
-  let current = start;
-  let relayCount = 0;
-  let safety = 0;
-
-  own[start] = 0;
-
-  while (hand > 0 && safety < 2048) {
-    while (hand > 0) {
-      current = (current + 15) % 16;
-      own[current] += 1;
-      hand -= 1;
-    }
-
-    if (own[current] > 1) {
-      hand = own[current];
-      own[current] = 0;
-      relayCount += 1;
-    }
-    safety += 1;
-  }
-
-  const column = current % 8;
-  const captured = rival[column] + rival[column + 8];
-  rival[column] = 0;
-  rival[column + 8] = 0;
-
-  return {
-    board: nextBoard,
-    landing: current,
-    captured,
-    relayCount,
-  };
-}
-
-function legalMoves(board: Board, player: Player, firstMove: boolean) {
-  return board[player]
-    .map((seeds, index) => ({ seeds, index }))
-    .filter(({ seeds, index }) => seeds > 0 && (!firstMove || index >= 8))
-    .map(({ index }) => index);
-}
-
-function findWinner(board: Board, captures: Record<Player, number>) {
-  if (captures.white >= 33) return "white" as const;
-  if (captures.black >= 33) return "black" as const;
-  if (totalSeeds(board.black) === 0) return "white" as const;
-  if (totalSeeds(board.white) === 0) return "black" as const;
-  return null;
-}
-
-function chooseAiMove(board: Board) {
-  const candidates = legalMoves(board, "black", false);
-  return candidates
-    .map((index) => {
-      const result = playMove(board, "black", index);
-      return {
-        index,
-        score:
-          result.captured * 100 +
-          result.relayCount * 3 +
-          result.board.black[result.landing],
-      };
-    })
-    .sort((a, b) => b.score - a.score)[0]?.index;
-}
+const wait = (milliseconds: number) =>
+  new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 
 function Pit({
+  pit,
   seeds,
-  index,
-  player,
   enabled,
-  lastLanding,
-  onPlay,
+  active,
+  landing,
+  onSelect,
 }: {
+  pit: PitRef;
   seeds: number;
-  index: number;
-  player: Player;
   enabled: boolean;
-  lastLanding: boolean;
-  onPlay: (index: number) => void;
+  active: boolean;
+  landing: boolean;
+  onSelect: (pit: PitRef) => void;
 }) {
-  const visibleSeeds = Math.min(seeds, 12);
+  const owner = ownerForRow(pit.row);
+  const visibleSeeds = Math.min(seeds, 14);
+
   return (
     <button
-      className={`pit pit--${player} ${enabled ? "pit--enabled" : ""} ${
-        lastLanding ? "pit--landing" : ""
-      }`}
+      className={`pit pit--${owner} ${enabled ? "pit--enabled" : ""} ${
+        active ? "pit--active" : ""
+      } ${landing ? "pit--landing" : ""}`}
       disabled={!enabled}
-      onClick={() => onPlay(index)}
-      aria-label={`${PLAYER_LABEL[player]} pit ${index + 1}, ${seeds} seeds${
+      onClick={() => onSelect(pit)}
+      aria-label={`${pitKey(pit)}, ${seeds} beads${
         enabled ? ", available to play" : ""
       }`}
-      data-testid={`${player}-pit-${index}`}
+      data-testid={`pit-${pitKey(pit)}`}
     >
       <span className="seed-bed" aria-hidden="true">
         {Array.from({ length: visibleSeeds }).map((_, seed) => (
           <i key={seed} style={{ "--seed": seed } as React.CSSProperties} />
         ))}
       </span>
+      <span className="pit-coordinate">{pitKey(pit)}</span>
       <span className="seed-count">{seeds}</span>
     </button>
   );
 }
 
-function PlayerBadge({
+function CaptureBasket({
+  player,
+  count,
+}: {
+  player: Player;
+  count: number;
+}) {
+  return (
+    <div className={`capture-basket capture-basket--${player}`}>
+      <div className="basket-label">
+        <span>{PLAYER_NAME[player]}</span>
+        <b>{count}</b>
+      </div>
+      <div className="basket-bowl" aria-label={`${count} captured beads`}>
+        <div className="basket-seeds" aria-hidden="true">
+          {Array.from({ length: Math.min(count, 24) }).map((_, index) => (
+            <i
+              key={index}
+              style={{ "--basket-seed": index } as React.CSSProperties}
+            />
+          ))}
+        </div>
+        {count === 0 && <span>capture pot</span>}
+      </div>
+    </div>
+  );
+}
+
+function PlayerCard({
   player,
   active,
-  captures,
-  subtitle,
+  captured,
+  direction,
 }: {
   player: Player;
   active: boolean;
-  captures: number;
-  subtitle: string;
+  captured: number;
+  direction: string;
 }) {
   return (
-    <div className={`player-badge ${active ? "player-badge--active" : ""}`}>
-      <span className={`player-stone player-stone--${player}`} />
-      <div>
-        <strong>{PLAYER_LABEL[player]}</strong>
-        <span>{subtitle}</span>
+    <div className={`player-card ${active ? "player-card--active" : ""}`}>
+      <span className={`player-piece player-piece--${player}`} />
+      <div className="player-card-copy">
+        <span>{PLAYER_NAME[player]}</span>
+        <strong>{PLAYER_COLOUR[player]}</strong>
       </div>
-      <div className="capture-score">
-        <b>{captures}</b>
+      <span className="player-direction">{direction}</span>
+      <div className="player-capture">
+        <b>{captured}</b>
         <span>captured</span>
       </div>
     </div>
@@ -179,130 +154,270 @@ function PlayerBadge({
 }
 
 export default function Home() {
-  const [board, setBoard] = useState<Board>(() => freshBoard());
+  const [board, setBoard] = useState<Board>(() => createBoard());
   const [turn, setTurn] = useState<Player>("white");
-  const [moveCount, setMoveCount] = useState(0);
-  const [captures, setCaptures] = useState<Record<Player, number>>({
-    white: 0,
-    black: 0,
+  const [firstTurns, setFirstTurns] = useState<Record<Player, boolean>>({
+    black: true,
+    white: true,
   });
-  const [winner, setWinner] = useState<Player | null>(null);
-  const [opponent, setOpponent] = useState<Opponent>("ai");
-  const [mode, setMode] = useState<MatchMode>("free");
-  const [lastLanding, setLastLanding] = useState<{
-    player: Player;
-    index: number;
-  } | null>(null);
-  const [status, setStatus] = useState(
-    "Ivory opens. Choose a pit from the inner row."
-  );
-  const [log, setLog] = useState<string[]>([
-    "The board is set with two seeds in every pit.",
+  const [baskets, setBaskets] = useState<Record<Player, number>>({
+    black: 0,
+    white: 0,
+  });
+  const [winner, setWinner] = useState<Winner>(null);
+  const [stats, setStats] = useState<MatchStats>(EMPTY_STATS);
+  const [history, setHistory] = useState<string[]>([
+    "Board set: two beads in all 32 holes.",
   ]);
-  const [showLobby, setShowLobby] = useState(false);
+  const [mode, setMode] = useState<MatchMode>("free");
+  const [animating, setAnimating] = useState(false);
+  const [activePit, setActivePit] = useState<string | null>(null);
+  const [lastLanding, setLastLanding] = useState<string | null>(null);
+  const [hand, setHand] = useState(0);
+  const [phase, setPhase] = useState(
+    "Player B starts from any non-empty hole in row C."
+  );
+  const [soundOn, setSoundOn] = useState(true);
+  const [speed, setSpeed] = useState<Speed>("natural");
   const [showRules, setShowRules] = useState(false);
-  const [phone, setPhone] = useState("256");
-  const [paidSeats, setPaidSeats] = useState([false, false]);
-  const [payingSeat, setPayingSeat] = useState<number | null>(null);
+  const [showPayment, setShowPayment] = useState(false);
+  const [phones, setPhones] = useState(["256", "256"]);
+  const [seatStatus, setSeatStatus] = useState<SeatStatus[]>(["idle", "idle"]);
   const [paymentError, setPaymentError] = useState("");
+  const [startedAt, setStartedAt] = useState(() => Date.now());
+  const [elapsed, setElapsed] = useState(0);
 
-  const firstMove = moveCount === 0;
-  const available = useMemo(
-    () => new Set(legalMoves(board, turn, firstMove)),
-    [board, turn, firstMove]
-  );
-
-  const resetGame = useCallback(
-    (nextMode: MatchMode = mode, nextOpponent: Opponent = opponent) => {
-      setBoard(freshBoard());
-      setTurn("white");
-      setMoveCount(0);
-      setCaptures({ white: 0, black: 0 });
-      setWinner(null);
-      setLastLanding(null);
-      setMode(nextMode);
-      setOpponent(nextOpponent);
-      setStatus("Ivory opens. Choose a pit from the inner row.");
-      setLog(["The board is set with two seeds in every pit."]);
-    },
-    [mode, opponent]
-  );
-
-  const makeMove = useCallback(
-    (index: number, player: Player) => {
-      if (winner || player !== turn) return;
-      if (!legalMoves(board, player, moveCount === 0).includes(index)) return;
-
-      const result = playMove(board, player, index);
-      const nextCaptures = {
-        ...captures,
-        [player]: captures[player] + result.captured,
-      };
-      const nextWinner = findWinner(result.board, nextCaptures);
-      const nextPlayer = other(player);
-
-      setBoard(result.board);
-      setCaptures(nextCaptures);
-      setLastLanding({ player, index: result.landing });
-      setMoveCount((count) => count + 1);
-      setLog((items) =>
-        [
-          `${PLAYER_LABEL[player]} played pit ${index + 1}, relayed ${
-            result.relayCount
-          } ${result.relayCount === 1 ? "time" : "times"}, and captured ${
-            result.captured
-          }.`,
-          ...items,
-        ].slice(0, 5)
-      );
-
-      if (nextWinner) {
-        setWinner(nextWinner);
-        setStatus(`${PLAYER_LABEL[nextWinner]} wins the board.`);
-      } else {
-        setTurn(nextPlayer);
-        setStatus(
-          result.captured
-            ? `${PLAYER_LABEL[player]} captured ${result.captured}. ${
-                PLAYER_LABEL[nextPlayer]
-              } to move.`
-            : `No seeds opposite the landing pit. ${
-                PLAYER_LABEL[nextPlayer]
-              } to move.`
-        );
-      }
-    },
-    [board, captures, moveCount, turn, winner]
-  );
+  const animationToken = useRef(0);
+  const audioContext = useRef<AudioContext | null>(null);
 
   useEffect(() => {
-    if (opponent !== "ai" || turn !== "black" || winner) return;
-    const timer = window.setTimeout(() => {
-      const move = chooseAiMove(board);
-      if (move !== undefined) makeMove(move, "black");
-    }, 650);
-    return () => window.clearTimeout(timer);
-  }, [board, makeMove, opponent, turn, winner]);
+    const timer = window.setInterval(
+      () => setElapsed(Math.floor((Date.now() - startedAt) / 1000)),
+      1000
+    );
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
 
-  function startFree(nextOpponent: Opponent) {
-    resetGame("free", nextOpponent);
-    setShowLobby(false);
-  }
+  const legal = useMemo(
+    () => new Set(legalStarts(board, turn).map(pitKey)),
+    [board, turn]
+  );
 
-  function openPaidLobby(nextOpponent: Opponent) {
-    setOpponent(nextOpponent);
-    setPaidSeats(nextOpponent === "ai" ? [false, true] : [false, false]);
+  const timing =
+    speed === "natural"
+      ? { pickup: 520, drop: 390, capture: 170 }
+      : { pickup: 230, drop: 150, capture: 90 };
+
+  const playSound = useCallback(
+    (kind: "pickup" | "drop" | "capture" | "turn") => {
+      if (!soundOn) return;
+      try {
+        const context = audioContext.current || new AudioContext();
+        audioContext.current = context;
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        const frequencies = {
+          pickup: 175,
+          drop: 360,
+          capture: 620,
+          turn: 260,
+        };
+        oscillator.type = kind === "capture" ? "triangle" : "sine";
+        oscillator.frequency.value = frequencies[kind];
+        gain.gain.setValueAtTime(kind === "drop" ? 0.045 : 0.065, context.currentTime);
+        gain.gain.exponentialRampToValueAtTime(
+          0.001,
+          context.currentTime + (kind === "capture" ? 0.18 : 0.1)
+        );
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+        oscillator.start();
+        oscillator.stop(
+          context.currentTime + (kind === "capture" ? 0.18 : 0.1)
+        );
+      } catch {
+        setSoundOn(false);
+      }
+    },
+    [soundOn]
+  );
+
+  const resetGame = useCallback((nextMode: MatchMode = mode) => {
+    animationToken.current += 1;
+    setBoard(createBoard());
+    setTurn("white");
+    setFirstTurns({ black: true, white: true });
+    setBaskets({ black: 0, white: 0 });
+    setWinner(null);
+    setStats(EMPTY_STATS);
+    setHistory(["Board set: two beads in all 32 holes."]);
+    setMode(nextMode);
+    setAnimating(false);
+    setActivePit(null);
+    setLastLanding(null);
+    setHand(0);
+    setPhase("Player B starts from any non-empty hole in row C.");
+    setStartedAt(Date.now());
+    setElapsed(0);
+  }, [mode]);
+
+  const runMove = useCallback(
+    async (start: PitRef) => {
+      if (animating || winner || !legal.has(pitKey(start))) return;
+
+      const player = turn;
+      const token = animationToken.current + 1;
+      animationToken.current = token;
+      const plan = planMove(board, player, start, firstTurns[player]);
+      const nextBaskets = {
+        ...baskets,
+        [player]: baskets[player] + plan.captured,
+      };
+
+      setAnimating(true);
+      setLastLanding(null);
+      setPhase(`${PLAYER_NAME[player]} lifts ${pitKey(start)}.`);
+
+      for (const step of plan.steps) {
+        if (animationToken.current !== token) return;
+        setActivePit(pitKey(step.pit));
+
+        if (step.kind === "pickup") {
+          setBoard((current) => applyStep(current, step));
+          setHand(step.count);
+          setPhase(
+            step.reason === "start"
+              ? `${PLAYER_NAME[player]} lifts ${step.count} from ${pitKey(
+                  step.pit
+                )}.`
+              : `${pitKey(step.pit)} has ${step.count}; lift and relay.`
+          );
+          playSound("pickup");
+          await wait(timing.pickup);
+        } else if (step.kind === "drop") {
+          setBoard((current) => applyStep(current, step));
+          setHand((count) => Math.max(0, count - 1));
+          setPhase(`Place one bead in ${pitKey(step.pit)}.`);
+          playSound("drop");
+          await wait(timing.drop);
+        } else {
+          setBoard((current) => applyStep(current, step));
+          setBaskets((current) => ({
+            ...current,
+            [player]: current[player] + 1,
+          }));
+          setPhase(
+            `Capture from ${pitKey(step.pit)} into ${
+              PLAYER_NAME[player]
+            }'s pot.`
+          );
+          playSound("capture");
+          await wait(timing.capture);
+        }
+      }
+
+      if (animationToken.current !== token) return;
+
+      const next = otherPlayer(player);
+      const nextLegal = legalStarts(plan.board, next);
+      const majorityWinner =
+        nextBaskets[player] > 32
+          ? player
+          : nextBaskets[next] > 32
+          ? next
+          : null;
+      const noMoveWinner =
+        nextLegal.length === 0
+          ? nextBaskets.black === nextBaskets.white
+            ? "draw"
+            : nextBaskets.black > nextBaskets.white
+            ? "black"
+            : "white"
+          : null;
+      const resultWinner: Winner = majorityWinner || noMoveWinner;
+
+      setBoard(plan.board);
+      setBaskets(nextBaskets);
+      setFirstTurns((current) => ({ ...current, [player]: false }));
+      setLastLanding(pitKey(plan.landing));
+      setActivePit(null);
+      setHand(0);
+      setStats((current) => ({
+        moves: current.moves + 1,
+        beadsSown: current.beadsSown + plan.sownCount,
+        relays: current.relays + plan.relayCount,
+        captures: current.captures + (plan.captured > 0 ? 1 : 0),
+        longestRun: Math.max(current.longestRun, plan.sownCount),
+      }));
+      setHistory((current) =>
+        [
+          `${PLAYER_NAME[player]}: ${pitKey(start)} → ${pitKey(
+            plan.landing
+          )} · ${plan.sownCount} placed · ${plan.captured} captured`,
+          ...current,
+        ].slice(0, 7)
+      );
+
+      if (resultWinner) {
+        setWinner(resultWinner);
+        setPhase(
+          resultWinner === "draw"
+            ? "The match ends level."
+            : `${PLAYER_NAME[resultWinner]} wins with ${
+                nextBaskets[resultWinner]
+              } captured beads.`
+        );
+      } else {
+        setTurn(next);
+        setPhase(
+          plan.captured > 0
+            ? `${PLAYER_NAME[player]} captured ${plan.captured}. ${
+                PLAYER_NAME[next]
+              } now starts from row ${innerRow(next)}.`
+            : `${pitKey(plan.landing)} stopped the run${
+                plan.landing.row === innerRow(player)
+                  ? " with no opposite beads to collect"
+                  : " in the outer row, so there is no capture"
+              }. ${PLAYER_NAME[next]}'s turn.`
+        );
+        playSound("turn");
+      }
+
+      setAnimating(false);
+    },
+    [
+      animating,
+      baskets,
+      board,
+      firstTurns,
+      legal,
+      playSound,
+      timing.capture,
+      timing.drop,
+      timing.pickup,
+      turn,
+      winner,
+    ]
+  );
+
+  function openPaidMatch() {
     setPaymentError("");
-    setShowLobby(true);
+    setSeatStatus(["idle", "idle"]);
+    setShowPayment(true);
   }
 
-  async function paySeat(seat: number) {
+  async function collectSeat(seat: number) {
+    const phone = phones[seat];
     if (!/^256\d{9}$/.test(phone)) {
-      setPaymentError("Enter a Ugandan number in the format 2567XXXXXXXX.");
+      setPaymentError("Use the Uganda format 2567XXXXXXXX for both players.");
       return;
     }
+
     setPaymentError("");
-    setPayingSeat(seat);
+    setSeatStatus((current) =>
+      current.map((status, index) => (index === seat ? "requesting" : status))
+    );
+
     try {
       const response = await fetch("/api/payments/collect", {
         method: "POST",
@@ -316,56 +431,91 @@ export default function Home() {
       });
       const data = (await response.json()) as {
         ok?: boolean;
+        txRef?: string;
         message?: string;
       };
-      if (!response.ok || !data.ok) {
-        throw new Error(data.message || "Payment request was not accepted.");
+      if (!response.ok || !data.ok || !data.txRef) {
+        throw new Error(data.message || "Silicon Pay rejected the collection.");
       }
-      setPaidSeats((seats) =>
-        seats.map((paid, index) => (index === seat ? true : paid))
+
+      setSeatStatus((current) =>
+        current.map((status, index) => (index === seat ? "pending" : status))
+      );
+
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        await wait(3000);
+        const statusResponse = await fetch("/api/payments/status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ txRef: data.txRef }),
+        });
+        const statusData = (await statusResponse.json()) as {
+          status?: string;
+          message?: string;
+        };
+        const providerStatus = statusData.status?.toUpperCase();
+        if (providerStatus === "SUCCESSFUL") {
+          setSeatStatus((current) =>
+            current.map((status, index) => (index === seat ? "paid" : status))
+          );
+          return;
+        }
+        if (providerStatus === "FAILED" || providerStatus === "CANCELLED") {
+          throw new Error(statusData.message || `Payment ${providerStatus}.`);
+        }
+      }
+
+      throw new Error(
+        "Payment is still pending. Confirm it on the phone, then try again."
       );
     } catch (error) {
-      setPaymentError(
-        error instanceof Error ? error.message : "Payment request failed."
+      setSeatStatus((current) =>
+        current.map((status, index) => (index === seat ? "idle" : status))
       );
-    } finally {
-      setPayingSeat(null);
+      setPaymentError(
+        error instanceof Error ? error.message : "Payment could not be completed."
+      );
     }
   }
 
-  function startPaidDemo() {
-    if (!paidSeats.every(Boolean)) return;
-    resetGame("paid", opponent);
-    setShowLobby(false);
+  function startPaidMatch() {
+    if (!seatStatus.every((status) => status === "paid")) return;
+    resetGame("paid");
+    setShowPayment(false);
   }
 
-  const boardRows = [
-    { player: "black" as const, indexes: rows.blackOuter },
-    { player: "black" as const, indexes: rows.blackInner },
-    { player: "white" as const, indexes: rows.whiteInner },
-    { player: "white" as const, indexes: rows.whiteOuter },
-  ];
+  const columns = Array.from({ length: 8 }, (_, index) => index + 1);
+  const winnerLabel =
+    winner === "draw" ? "Draw" : winner ? PLAYER_NAME[winner] : null;
 
   return (
     <main>
       <header className="topbar">
-        <a className="brand" href="#" aria-label="Sente board game home">
-          <span className="brand-mark">
+        <a className="brand" href="#" aria-label="SORO home">
+          <span className="brand-mark" aria-hidden="true">
             <i />
             <i />
             <i />
           </span>
           <span>
-            <b>SENTE</b>
-            <small>an omweso-inspired game</small>
+            <b>SORO</b>
+            <small>Traditional Lugbara board game</small>
           </span>
         </a>
         <div className="topbar-actions">
           <button className="text-button" onClick={() => setShowRules(true)}>
-            How to play
+            Rules
+          </button>
+          <button
+            className={`sound-button ${soundOn ? "sound-button--on" : ""}`}
+            onClick={() => setSoundOn((value) => !value)}
+            aria-label={soundOn ? "Mute move sounds" : "Turn on move sounds"}
+          >
+            <span aria-hidden="true">{soundOn ? "♪" : "×"}</span>
+            {soundOn ? "Sound on" : "Muted"}
           </button>
           <span className={`mode-pill mode-pill--${mode}`}>
-            {mode === "free" ? "Free board" : "Paid demo · 500 UGX"}
+            {mode === "free" ? "Free local match" : "Live stake · 500 UGX"}
           </span>
         </div>
       </header>
@@ -373,171 +523,242 @@ export default function Home() {
       <section className="game-shell">
         <div className="intro-strip">
           <div>
-            <span className="eyebrow">A Ugandan classic, rebuilt for the web</span>
-            <h1>Pick. Sow left. Capture across.</h1>
+            <span className="eyebrow">Local multiplayer · Lugbara tradition</span>
+            <h1>Lift the beads. Follow your left.</h1>
+            <p>
+              A four-row game of rhythm and foresight. White begins; one person
+              can control both sides while the rules are refined.
+            </p>
           </div>
           <div className="match-actions">
-            <div className="segmented" aria-label="Choose opponent">
-              <button
-                className={opponent === "ai" ? "selected" : ""}
-                onClick={() => startFree("ai")}
-              >
-                vs Kato AI
-              </button>
-              <button
-                className={opponent === "friend" ? "selected" : ""}
-                onClick={() => startFree("friend")}
-              >
-                2 players
-              </button>
-            </div>
             <button
-              className="stake-button"
-              onClick={() => openPaidLobby(opponent)}
+              className="secondary-button"
+              onClick={() => resetGame("free")}
             >
-              <span>Play a paid demo</span>
-              <b>500 UGX / player</b>
+              <span>Start again</span>
+              <b>Free match</b>
+            </button>
+            <button className="stake-button" onClick={openPaidMatch}>
+              <span>Silicon Pay · live collection</span>
+              <b>500 UGX each</b>
             </button>
           </div>
         </div>
 
         <div className="play-grid">
-          <section className="board-zone" aria-label="Sente game board">
-            <PlayerBadge
+          <section className="board-zone" aria-label="SORO game board">
+            <PlayerCard
               player="black"
               active={turn === "black" && !winner}
-              captures={captures.black}
-              subtitle={opponent === "ai" ? "Kato AI" : "Player two"}
+              captured={baskets.black}
+              direction="your left →"
             />
 
-            <div className="board-wrap">
-              <div className="direction direction--top">
-                <span>← sow left</span>
-                <i />
+            <div className="board-and-baskets">
+              <CaptureBasket player="white" count={baskets.white} />
+
+              <div className="board-wrap">
+                <div className="coordinate-row coordinate-row--top">
+                  <span />
+                  {columns.map((column) => (
+                    <b key={column}>{column}</b>
+                  ))}
+                </div>
+
+                <div className="board">
+                  {hand > 0 && (
+                    <div className="hand-tracker" aria-live="polite">
+                      <span className={`player-piece player-piece--${turn}`} />
+                      <div>
+                        <b>{hand}</b>
+                        <small>in hand</small>
+                      </div>
+                    </div>
+                  )}
+                  <div className="board-ridge" aria-hidden="true" />
+
+                  {ROWS.map((row) => (
+                    <div
+                      className={`pit-row pit-row--${row} ${
+                        row === "B" ? "pit-row--middle-top" : ""
+                      } ${row === "C" ? "pit-row--middle-bottom" : ""}`}
+                      key={row}
+                    >
+                      <span className="row-label">{row}</span>
+                      {columns.map((column) => {
+                        const pit: PitRef = { row, column };
+                        const key = pitKey(pit);
+                        return (
+                          <Pit
+                            key={key}
+                            pit={pit}
+                            seeds={board[row][column - 1]}
+                            enabled={
+                              !animating &&
+                              !winner &&
+                              ownerForRow(row) === turn &&
+                              legal.has(key)
+                            }
+                            active={activePit === key}
+                            landing={lastLanding === key}
+                            onSelect={runMove}
+                          />
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="coordinate-row coordinate-row--bottom">
+                  <span />
+                  {columns.map((column) => (
+                    <b key={column}>{column}</b>
+                  ))}
+                </div>
               </div>
-              <div className="board">
-                <div className="board-ridge" aria-hidden="true" />
-                {boardRows.map((row, rowIndex) => (
-                  <div
-                    className={`pit-row pit-row--${row.player} ${
-                      rowIndex === 1 ? "pit-row--middle-top" : ""
-                    } ${rowIndex === 2 ? "pit-row--middle-bottom" : ""}`}
-                    key={`${row.player}-${rowIndex}`}
-                  >
-                    {row.indexes.map((index) => (
-                      <Pit
-                        key={`${row.player}-${index}`}
-                        seeds={board[row.player][index]}
-                        index={index}
-                        player={row.player}
-                        enabled={
-                          turn === row.player &&
-                          !winner &&
-                          !(opponent === "ai" && row.player === "black") &&
-                          available.has(index)
-                        }
-                        lastLanding={
-                          lastLanding?.player === row.player &&
-                          lastLanding.index === index
-                        }
-                        onPlay={(pit) => makeMove(pit, row.player)}
-                      />
-                    ))}
-                  </div>
-                ))}
-              </div>
-              <div className="direction direction--bottom">
-                <i />
-                <span>← sow left</span>
-              </div>
+
+              <CaptureBasket player="black" count={baskets.black} />
             </div>
 
-            <PlayerBadge
+            <PlayerCard
               player="white"
               active={turn === "white" && !winner}
-              captures={captures.white}
-              subtitle="You · Player one"
+              captured={baskets.white}
+              direction="← your left"
             />
 
             <div className="turn-banner" role="status" aria-live="polite">
               <span
-                className={`turn-dot turn-dot--${winner || turn}`}
+                className={`turn-dot turn-dot--${
+                  winner && winner !== "draw" ? winner : turn
+                }`}
                 aria-hidden="true"
               />
               <div>
                 <strong>
-                  {winner
-                    ? `${PLAYER_LABEL[winner]} wins`
-                    : `${PLAYER_LABEL[turn]}'s turn`}
+                  {winnerLabel
+                    ? `${winnerLabel}${winner === "draw" ? "" : " wins"}`
+                    : animating
+                    ? "Run in motion"
+                    : `${PLAYER_NAME[turn]} · ${PLAYER_COLOUR[turn]} to move`}
                 </strong>
-                <p>{status}</p>
+                <p>{phase}</p>
               </div>
-              <button onClick={() => resetGame()} aria-label="Restart game">
-                Restart
-              </button>
+              <div className="turn-controls">
+                <label>
+                  <span>Motion</span>
+                  <select
+                    value={speed}
+                    onChange={(event) => setSpeed(event.target.value as Speed)}
+                    disabled={animating}
+                  >
+                    <option value="natural">Natural</option>
+                    <option value="quick">Quick test</option>
+                  </select>
+                </label>
+                <button onClick={() => resetGame()}>Restart</button>
+              </div>
             </div>
           </section>
 
-          <aside className="game-aside">
-            <div className="aside-section aside-section--pot">
+          <aside className="match-dashboard">
+            <section className="dashboard-hero">
               <div className="section-heading">
-                <span>Match pot</span>
+                <span>Match dashboard</span>
                 <span className="live-label">
-                  <i /> {mode === "paid" ? "Demo funded" : "Practice"}
+                  <i /> Local multiplayer
                 </span>
               </div>
-              <div className="pot-value">
-                <b>{mode === "paid" ? "1,000" : "0"}</b>
-                <span>UGX</span>
+              <div className="dashboard-turn">
+                <span className={`player-piece player-piece--${turn}`} />
+                <div>
+                  <small>Current seat</small>
+                  <strong>{winnerLabel || PLAYER_NAME[turn]}</strong>
+                </div>
               </div>
-              <p>
-                {mode === "paid"
-                  ? "Winner receives the pot less the provider’s confirmed transaction charges in a live deployment."
-                  : "Free play uses the full game with no payment or prize."}
-              </p>
-            </div>
+              <div className="score-line">
+                <div>
+                  <span>Player A</span>
+                  <b>{baskets.black}</b>
+                </div>
+                <i />
+                <div>
+                  <span>Player B</span>
+                  <b>{baskets.white}</b>
+                </div>
+              </div>
+            </section>
 
-            <div className="aside-section">
+            <section className="dashboard-section">
               <div className="section-heading">
-                <span>Match notes</span>
-                <span>{moveCount} moves</span>
+                <span>Match stats</span>
+                <span>{formatTime(elapsed)}</span>
+              </div>
+              <div className="stats-grid">
+                <div>
+                  <b>{stats.moves}</b>
+                  <span>moves</span>
+                </div>
+                <div>
+                  <b>{stats.beadsSown}</b>
+                  <span>placed</span>
+                </div>
+                <div>
+                  <b>{stats.relays}</b>
+                  <span>relays</span>
+                </div>
+                <div>
+                  <b>{stats.captures}</b>
+                  <span>captures</span>
+                </div>
+                <div>
+                  <b>{stats.longestRun}</b>
+                  <span>longest run</span>
+                </div>
+                <div>
+                  <b>{mode === "paid" ? "1K" : "—"}</b>
+                  <span>pot UGX</span>
+                </div>
+              </div>
+            </section>
+
+            <section className="dashboard-section dashboard-section--history">
+              <div className="section-heading">
+                <span>Run history</span>
+                <span>latest first</span>
               </div>
               <ol className="move-log">
-                {log.map((entry, index) => (
+                {history.map((entry, index) => (
                   <li key={`${entry}-${index}`}>
-                    <span>{moveCount - index || "•"}</span>
+                    <span>{stats.moves - index > 0 ? stats.moves - index : "•"}</span>
                     <p>{entry}</p>
                   </li>
                 ))}
               </ol>
-            </div>
+            </section>
 
-            <div className="aside-section aside-section--tip">
-              <span className="tip-number">01</span>
+            <section className="dashboard-rule">
+              <span className="rule-index">B/C</span>
               <div>
-                <strong>First move</strong>
+                <strong>Inner-row starts</strong>
                 <p>
-                  Ivory must begin from one of the eight pits beside the centre
-                  line.
+                  Player A chooses row B. Player B chooses row C. Stopping in an
+                  outer row ends the turn without capture.
                 </p>
               </div>
-            </div>
+            </section>
           </aside>
         </div>
       </section>
 
       <footer>
         <p>
-          Built to demonstrate{" "}
-          <a href="https://siliconsavannah.net/" target="_blank" rel="noreferrer">
-            Silicon Pay
-          </a>{" "}
-          mobile-money collections.
+          SORO · A traditional Lugbara game · Built for self-hosting
         </p>
-        <span>Demo only · No live funds are moved</span>
+        <span>Silicon Pay live collection adapter included</span>
       </footer>
 
-      {showLobby && (
+      {showPayment && (
         <div className="modal-backdrop" role="presentation">
           <section
             className="modal payment-modal"
@@ -547,60 +768,64 @@ export default function Home() {
           >
             <button
               className="modal-close"
-              onClick={() => setShowLobby(false)}
+              onClick={() => setShowPayment(false)}
               aria-label="Close payment lobby"
             >
               ×
             </button>
-            <span className="eyebrow">Silicon Pay collection demo</span>
-            <h2 id="payment-title">Fund the match seats</h2>
+            <span className="eyebrow">Silicon Pay · live mobile money</span>
+            <h2 id="payment-title">Fund both match seats</h2>
             <p className="modal-copy">
-              Each player contributes 500 UGX. This build uses a safe demo
-              gateway until merchant credentials and payout approval are added.
+              Each player contributes 500 UGX. The match unlocks only after the
+              provider confirms both transactions as successful.
             </p>
-
-            <label className="phone-field">
-              <span>Mobile money number</span>
-              <input
-                value={phone}
-                onChange={(event) => setPhone(event.target.value.replace(/\D/g, ""))}
-                inputMode="tel"
-                placeholder="2567XXXXXXXX"
-                aria-describedby="phone-help"
-              />
-              <small id="phone-help">MTN or Airtel · Uganda format</small>
-            </label>
 
             <div className="seat-list">
               {[0, 1].map((seat) => {
-                const houseSeat = opponent === "ai" && seat === 1;
+                const player: Player = seat === 0 ? "black" : "white";
+                const status = seatStatus[seat];
                 return (
-                  <div className="seat" key={seat}>
-                    <span
-                      className={`player-stone player-stone--${
-                        seat === 0 ? "white" : "black"
-                      }`}
-                    />
-                    <div>
-                      <strong>
-                        {seat === 0
-                          ? "Player one"
-                          : houseSeat
-                          ? "Kato AI · house match"
-                          : "Player two"}
-                      </strong>
-                      <span>500 UGX stake</span>
+                  <div className="payment-seat" key={seat}>
+                    <div className="payment-seat-heading">
+                      <span className={`player-piece player-piece--${player}`} />
+                      <div>
+                        <strong>{PLAYER_NAME[player]}</strong>
+                        <span>500 UGX · {PLAYER_COLOUR[player]}</span>
+                      </div>
+                      <em className={`seat-status seat-status--${status}`}>
+                        {status === "idle"
+                          ? "Not paid"
+                          : status === "requesting"
+                          ? "Sending…"
+                          : status === "pending"
+                          ? "Confirm on phone"
+                          : "✓ Paid"}
+                      </em>
                     </div>
-                    {paidSeats[seat] ? (
-                      <span className="paid-check">✓ Ready</span>
-                    ) : (
+                    <div className="payment-seat-action">
+                      <input
+                        value={phones[seat]}
+                        onChange={(event) =>
+                          setPhones((current) =>
+                            current.map((phone, index) =>
+                              index === seat
+                                ? event.target.value.replace(/\D/g, "")
+                                : phone
+                            )
+                          )
+                        }
+                        inputMode="tel"
+                        aria-label={`${PLAYER_NAME[player]} mobile money number`}
+                        placeholder="2567XXXXXXXX"
+                        disabled={status !== "idle"}
+                      />
                       <button
-                        onClick={() => paySeat(seat)}
-                        disabled={payingSeat !== null}
+                        onClick={() => collectSeat(seat)}
+                        disabled={status !== "idle"}
                       >
-                        {payingSeat === seat ? "Requesting…" : "Demo pay"}
+                        Request payment
                       </button>
-                    )}
+                    </div>
                   </div>
                 );
               })}
@@ -609,22 +834,22 @@ export default function Home() {
             {paymentError && <p className="form-error">{paymentError}</p>}
 
             <div className="settlement-line">
-              <span>Gross pot</span>
+              <span>Gross match pot</span>
               <b>1,000 UGX</b>
-              <span>Provider charges</span>
-              <b>Confirmed at settlement</b>
+              <span>Winner settlement</span>
+              <b>Pot less confirmed provider charges</b>
             </div>
 
             <button
               className="primary-button"
-              disabled={!paidSeats.every(Boolean)}
-              onClick={startPaidDemo}
+              disabled={!seatStatus.every((status) => status === "paid")}
+              onClick={startPaidMatch}
             >
-              Start funded demo
+              Open paid match
             </button>
             <small className="safety-note">
-              No PIN is collected here. A live provider sends the approval
-              prompt directly to the payer’s phone.
+              SORO never asks for a PIN. Silicon Pay sends the approval prompt
+              directly to each player&apos;s phone.
             </small>
           </section>
         </div>
@@ -645,40 +870,50 @@ export default function Home() {
             >
               ×
             </button>
-            <span className="eyebrow">The short rules</span>
-            <h2 id="rules-title">Keep sowing until you land alone.</h2>
+            <span className="eyebrow">Rules reconstructed from your runs</span>
+            <h2 id="rules-title">Follow the left of the player.</h2>
             <ol>
               <li>
-                <b>Pick</b>
+                <b>Set</b>
                 <p>
-                  Ivory starts. Choose one of the eight inner pits and lift all
-                  its seeds.
+                  Two players use 32 holes, A1–D8. Every hole begins with two
+                  beads. Player A is Black; Player B is White.
                 </p>
               </li>
               <li>
-                <b>Sow left</b>
+                <b>Start</b>
                 <p>
-                  Drop one seed into each adjacent pit, moving left around your
-                  own sixteen pits.
+                  White begins from row C. Black starts from row B. Every new
+                  run must begin from a non-empty inner-row hole.
+                </p>
+              </li>
+              <li>
+                <b>Open</b>
+                <p>
+                  On each player&apos;s first run, their original pair splits
+                  to the two adjacent holes; the three on their left are lifted
+                  to continue.
                 </p>
               </li>
               <li>
                 <b>Relay</b>
                 <p>
-                  If your final seed lands with other seeds, pick that pit up
-                  and keep sowing.
+                  Sow one bead at a time along that player&apos;s left-hand
+                  route. If the final bead joins other beads, lift the whole
+                  hole and continue.
                 </p>
               </li>
               <li>
                 <b>Capture</b>
                 <p>
-                  When the final seed lands alone, capture both rival pits
-                  directly opposite that column. Then the turn changes.
+                  A run stops when its final bead lands in an empty hole. If
+                  that hole is in the inner row, capture both opposing holes in
+                  the same column. Outer-row stops do not capture.
                 </p>
               </li>
             </ol>
             <button className="primary-button" onClick={() => setShowRules(false)}>
-              Back to the board
+              Return to the board
             </button>
           </section>
         </div>
