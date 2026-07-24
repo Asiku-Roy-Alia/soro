@@ -31,8 +31,10 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // The day/night table follows prefers-color-scheme in CSS; an explicit
+  // choice is restored onto <html data-theme> from the client.
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body>{children}</body>
     </html>
   );

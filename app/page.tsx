@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   PLAYER_COLOUR,
@@ -15,17 +16,21 @@ import {
   createBoard,
   innerRow,
   legalStarts,
+  ownedRows,
   pitKey,
   planMove,
+  totalForPlayer,
   type Board,
   type PitRef,
   type Player,
+  type RowName,
 } from "./game-engine";
 
 type MatchMode = "free" | "paid";
-type Winner = Player | "draw" | null;
+type Winner = Player | null;
 type SeatStatus = "idle" | "requesting" | "pending" | "paid";
 type Speed = "natural" | "quick";
+type Theme = "light" | "dark";
 
 type MatchStats = {
   moves: number;
@@ -33,6 +38,32 @@ type MatchStats = {
   relays: number;
   captures: number;
   longestRun: number;
+};
+
+type LogEntry = {
+  player: Player;
+  from: string;
+  to: string;
+  sown: number;
+  captured: number;
+  note: string;
+};
+
+type Preview = {
+  path: Set<string>;
+  landing: string;
+  captures: Set<string>;
+  captured: number;
+};
+
+type Snapshot = {
+  board: Board;
+  turn: Player;
+  firstTurns: Record<Player, boolean>;
+  baskets: Record<Player, number>;
+  stats: MatchStats;
+  log: LogEntry[];
+  phase: string;
 };
 
 const EMPTY_STATS: MatchStats = {
@@ -43,11 +74,21 @@ const EMPTY_STATS: MatchStats = {
   longestRun: 0,
 };
 
+const STAKE = 500;
+
 const otherPlayer = (player: Player): Player =>
   player === "white" ? "black" : "white";
 
-const ownerForRow = (row: string): Player =>
+const ownerForRow = (row: RowName): Player =>
   row === "A" || row === "B" ? "black" : "white";
+
+// Row A and C are sown right-to-left; B and D left-to-right.
+const ROW_ARROW: Record<RowName, string> = { A: "←", B: "→", C: "←", D: "→" };
+
+const ROUTE: Record<Player, string> = {
+  black: "B1→B8 · A8→A1",
+  white: "C8→C1 · D1→D8",
+};
 
 const formatTime = (seconds: number) =>
   `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(
@@ -57,98 +98,220 @@ const formatTime = (seconds: number) =>
 const wait = (milliseconds: number) =>
   new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 
+/**
+ * Phyllotaxis packing: beads spiral outward from the centre of the hole, so a
+ * pit with three beads reads differently from one with eleven. The old fixed
+ * nth-child positions capped out at ten and every count above that looked the
+ * same.
+ */
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+
+function beadSlots(count: number) {
+  const spread = Math.max(count, 6);
+  return Array.from({ length: count }, (_, index) => {
+    const radius = Math.sqrt((index + 0.5) / spread) * 29;
+    const angle = index * GOLDEN_ANGLE;
+    return {
+      x: 50 + radius * Math.cos(angle),
+      y: 46 + radius * Math.sin(angle),
+      rot: (index * 61) % 360,
+    };
+  });
+}
+
+const beadSize = (count: number) =>
+  count > 10 ? "19%" : count > 6 ? "23%" : "27%";
+
+/**
+ * The theme is owned by CSS: prefers-color-scheme decides unless <html> carries
+ * an explicit data-theme. React only reads that state so the toggle can label
+ * itself correctly; it never drives the paint.
+ */
+const subscribeTheme = (onChange: () => void) => {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, {
+    attributeFilter: ["data-theme"],
+    attributes: true,
+  });
+  const query = window.matchMedia("(prefers-color-scheme: dark)");
+  query.addEventListener("change", onChange);
+  return () => {
+    observer.disconnect();
+    query.removeEventListener("change", onChange);
+  };
+};
+
+const readTheme = (): Theme => {
+  const explicit = document.documentElement.dataset.theme;
+  if (explicit === "dark" || explicit === "light") return explicit;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+};
+
+const serverTheme = (): Theme => "light";
+
 function Pit({
   pit,
   seeds,
   enabled,
+  locked,
   active,
   landing,
+  trail,
+  preview,
+  registerNode,
   onSelect,
+  onPreview,
+  onPreviewEnd,
 }: {
   pit: PitRef;
   seeds: number;
   enabled: boolean;
+  locked: boolean;
   active: boolean;
   landing: boolean;
+  trail: number;
+  preview: "path" | "landing" | "capture" | null;
+  registerNode: (key: string, node: HTMLButtonElement | null) => void;
   onSelect: (pit: PitRef) => void;
+  onPreview: (pit: PitRef) => void;
+  onPreviewEnd: () => void;
 }) {
   const owner = ownerForRow(pit.row);
-  const visibleSeeds = Math.min(seeds, 14);
+  const key = pitKey(pit);
+  const visible = Math.min(seeds, 14);
+
+  const classes = [
+    "pit",
+    `pit--${owner}`,
+    seeds === 0 ? "pit--empty" : "",
+    enabled ? "pit--enabled" : "",
+    locked ? "pit--locked" : "",
+    active ? "pit--active" : "",
+    landing ? "pit--landing" : "",
+    trail > 0 ? "pit--trail" : "",
+    preview ? `pit--preview-${preview}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <button
-      className={`pit pit--${owner} ${enabled ? "pit--enabled" : ""} ${
-        active ? "pit--active" : ""
-      } ${landing ? "pit--landing" : ""}`}
+      ref={(node) => registerNode(key, node)}
+      className={classes}
+      style={
+        {
+          "--trail": trail,
+          "--bead-size": beadSize(visible),
+        } as React.CSSProperties
+      }
       disabled={!enabled}
       onClick={() => onSelect(pit)}
-      aria-label={`${pitKey(pit)}, ${seeds} beads${
-        enabled ? ", available to play" : ""
-      }`}
-      data-testid={`pit-${pitKey(pit)}`}
+      onPointerEnter={() => onPreview(pit)}
+      onPointerLeave={onPreviewEnd}
+      onFocus={() => onPreview(pit)}
+      onBlur={onPreviewEnd}
+      title={key}
+      aria-label={`${key}, ${seeds} bead${seeds === 1 ? "" : "s"}${
+        enabled ? ", playable" : ""
+      }${locked ? ", locked while a hole with two or more beads remains" : ""}`}
+      data-testid={`pit-${key}`}
     >
-      <span className="seed-bed" aria-hidden="true">
-        {Array.from({ length: visibleSeeds }).map((_, seed) => (
-          <i key={seed} style={{ "--seed": seed } as React.CSSProperties} />
+      <span className="bead-bed" aria-hidden="true">
+        {beadSlots(visible).map((slot, index) => (
+          <i
+            key={index}
+            style={
+              {
+                "--x": `${slot.x}%`,
+                "--y": `${slot.y}%`,
+                "--rot": `${slot.rot}deg`,
+              } as React.CSSProperties
+            }
+          />
         ))}
       </span>
-      <span className="pit-coordinate">{pitKey(pit)}</span>
-      <span className="seed-count">{seeds}</span>
+      <span className="bead-count" aria-hidden="true">
+        {seeds}
+      </span>
+      {locked && (
+        <span className="pit-lock" aria-hidden="true">
+          ✕
+        </span>
+      )}
     </button>
   );
 }
 
-function CaptureBasket({
+function Basket({
   player,
   count,
+  registerNode,
 }: {
   player: Player;
   count: number;
+  registerNode: (player: Player, node: HTMLDivElement | null) => void;
 }) {
+  // A basket holds the beads its owner has taken — i.e. the opponent's colour.
   return (
-    <div className={`capture-basket capture-basket--${player}`}>
-      <div className="basket-label">
-        <span>{PLAYER_NAME[player]}</span>
+    <div className={`basket basket--${player}`}>
+      <div className="basket-head">
+        <span className="label">{PLAYER_NAME[player]}</span>
         <b>{count}</b>
       </div>
-      <div className="basket-bowl" aria-label={`${count} captured beads`}>
-        <div className="basket-seeds" aria-hidden="true">
-          {Array.from({ length: Math.min(count, 24) }).map((_, index) => (
-            <i
-              key={index}
-              style={{ "--basket-seed": index } as React.CSSProperties}
-            />
-          ))}
-        </div>
-        {count === 0 && <span>capture pot</span>}
+      <div
+        className="basket-trough"
+        ref={(node) => registerNode(player, node)}
+        role="img"
+        aria-label={`${PLAYER_NAME[player]} has captured ${count} beads`}
+      >
+        {count === 0 ? (
+          <span className="basket-empty">empty</span>
+        ) : (
+          <span className="basket-beads" aria-hidden="true">
+            {Array.from({ length: Math.min(count, 40) }).map((_, index) => (
+              <i key={index} />
+            ))}
+          </span>
+        )}
       </div>
     </div>
   );
 }
 
-function PlayerCard({
+function Rail({
   player,
   active,
-  captured,
-  direction,
+  won,
+  hand,
 }: {
   player: Player;
   active: boolean;
-  captured: number;
-  direction: string;
+  won: boolean;
+  hand: number;
 }) {
   return (
-    <div className={`player-card ${active ? "player-card--active" : ""}`}>
-      <span className={`player-piece player-piece--${player}`} />
-      <div className="player-card-copy">
-        <span>{PLAYER_NAME[player]}</span>
-        <strong>{PLAYER_COLOUR[player]}</strong>
-      </div>
-      <span className="player-direction">{direction}</span>
-      <div className="player-capture">
-        <b>{captured}</b>
-        <span>captured</span>
-      </div>
+    <div
+      className={`rail rail--${player} ${active ? "rail--active" : ""} ${
+        won ? "rail--won" : ""
+      }`}
+    >
+      <span className={`bead-swatch bead-swatch--${player}`} aria-hidden="true" />
+      <span className="rail-identity">
+        <strong>{PLAYER_NAME[player]}</strong>
+        <span>{PLAYER_COLOUR[player]} beads</span>
+      </span>
+      <span className="rail-route">{ROUTE[player]}</span>
+      {won ? (
+        <span className="rail-state rail-state--won">Winner</span>
+      ) : hand > 0 ? (
+        <span className="rail-state rail-state--hand">{hand} in hand</span>
+      ) : active ? (
+        <span className="rail-state rail-state--move">To move</span>
+      ) : (
+        <span className="rail-state rail-state--wait">Waiting</span>
+      )}
     </div>
   );
 }
@@ -166,21 +329,24 @@ export default function Home() {
   });
   const [winner, setWinner] = useState<Winner>(null);
   const [stats, setStats] = useState<MatchStats>(EMPTY_STATS);
-  const [history, setHistory] = useState<string[]>([
-    "Board set: two beads in all 32 holes.",
-  ]);
+  const [log, setLog] = useState<LogEntry[]>([]);
   const [mode, setMode] = useState<MatchMode>("free");
   const [animating, setAnimating] = useState(false);
   const [activePit, setActivePit] = useState<string | null>(null);
   const [lastLanding, setLastLanding] = useState<string | null>(null);
+  const [trail, setTrail] = useState<string[]>([]);
   const [hand, setHand] = useState(0);
   const [phase, setPhase] = useState(
-    "Player B starts from any non-empty hole in row C."
+    "Player B opens the match from any hole in row C."
   );
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewOn, setPreviewOn] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [speed, setSpeed] = useState<Speed>("natural");
   const [showRules, setShowRules] = useState(false);
   const [showPayment, setShowPayment] = useState(false);
+  const [showResult, setShowResult] = useState(false);
+  const [undoStack, setUndoStack] = useState<Snapshot[]>([]);
   const [phones, setPhones] = useState(["256", "256"]);
   const [seatStatus, setSeatStatus] = useState<SeatStatus[]>(["idle", "idle"]);
   const [paymentError, setPaymentError] = useState("");
@@ -189,24 +355,125 @@ export default function Home() {
 
   const animationToken = useRef(0);
   const audioContext = useRef<AudioContext | null>(null);
+  const arenaRef = useRef<HTMLDivElement>(null);
+  const beadRef = useRef<HTMLDivElement>(null);
+  const pitNodes = useRef(new Map<string, HTMLButtonElement>());
+  const basketNodes = useRef(new Map<Player, HTMLDivElement>());
+
+  const theme = useSyncExternalStore(subscribeTheme, readTheme, serverTheme);
+
+  const toggleTheme = useCallback(() => {
+    const next: Theme = readTheme() === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try {
+      window.localStorage.setItem("soro-theme", next);
+    } catch {
+      // Private browsing: the choice simply will not persist.
+    }
+  }, []);
+
+  // Restore a previously chosen theme. Writes only to the DOM, so the
+  // subscription above is what re-renders the toggle label.
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem("soro-theme");
+      if (stored === "dark" || stored === "light") {
+        document.documentElement.dataset.theme = stored;
+      }
+    } catch {
+      // No stored preference is available; the system setting stands.
+    }
+  }, []);
 
   useEffect(() => {
+    if (winner) return;
     const timer = window.setInterval(
       () => setElapsed(Math.floor((Date.now() - startedAt) / 1000)),
       1000
     );
     return () => window.clearInterval(timer);
-  }, [startedAt]);
+  }, [startedAt, winner]);
+
+  const registerPit = useCallback((key: string, node: HTMLButtonElement | null) => {
+    if (node) pitNodes.current.set(key, node);
+    else pitNodes.current.delete(key);
+  }, []);
+
+  const registerBasket = useCallback(
+    (player: Player, node: HTMLDivElement | null) => {
+      if (node) basketNodes.current.set(player, node);
+      else basketNodes.current.delete(player);
+    },
+    []
+  );
 
   const legal = useMemo(
-    () => new Set(legalStarts(board, turn).map(pitKey)),
-    [board, turn]
+    () => new Set(legalStarts(board, turn, firstTurns[turn]).map(pitKey)),
+    [board, firstTurns, turn]
+  );
+
+  const trailStrength = useMemo(() => {
+    const map = new Map<string, number>();
+    const length = trail.length;
+    trail.forEach((key, index) => {
+      map.set(key, length <= 1 ? 1 : 0.22 + 0.78 * (index / (length - 1)));
+    });
+    return map;
+  }, [trail]);
+
+  const beadsInPlay = useMemo(
+    () => ({
+      black: totalForPlayer(board, "black"),
+      white: totalForPlayer(board, "white"),
+    }),
+    [board]
   );
 
   const timing =
     speed === "natural"
-      ? { pickup: 520, drop: 390, capture: 170 }
-      : { pickup: 230, drop: 150, capture: 90 };
+      ? { pickup: 520, drop: 380, capture: 190 }
+      : { pickup: 200, drop: 130, capture: 80 };
+
+  const reducedMotion = () =>
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /** Centre of an element in the arena's coordinate space. */
+  const centreOf = useCallback((node: Element | undefined | null) => {
+    const arena = arenaRef.current;
+    if (!node || !arena) return null;
+    const box = node.getBoundingClientRect();
+    const frame = arena.getBoundingClientRect();
+    return {
+      x: box.left - frame.left + box.width / 2,
+      y: box.top - frame.top + box.height / 2,
+    };
+  }, []);
+
+  const placeBead = useCallback(
+    (
+      from: { x: number; y: number } | null,
+      to: { x: number; y: number } | null,
+      duration: number,
+      colour: Player
+    ) => {
+      const bead = beadRef.current;
+      if (!bead || !from || !to || reducedMotion()) return;
+      bead.className = `flying-bead flying-bead--${colour}`;
+      bead.style.transition = "none";
+      bead.style.opacity = "1";
+      bead.style.transform = `translate(${from.x}px, ${from.y}px) translate(-50%, -50%)`;
+      void bead.offsetWidth; // commit the start frame before transitioning
+      bead.style.transition = `transform ${duration}ms cubic-bezier(0.34, 0.78, 0.36, 1)`;
+      bead.style.transform = `translate(${to.x}px, ${to.y}px) translate(-50%, -50%)`;
+    },
+    []
+  );
+
+  const hideBead = useCallback(() => {
+    const bead = beadRef.current;
+    if (bead) bead.style.opacity = "0";
+  }, []);
 
   const playSound = useCallback(
     (kind: "pickup" | "drop" | "capture" | "turn") => {
@@ -224,7 +491,10 @@ export default function Home() {
         };
         oscillator.type = kind === "capture" ? "triangle" : "sine";
         oscillator.frequency.value = frequencies[kind];
-        gain.gain.setValueAtTime(kind === "drop" ? 0.045 : 0.065, context.currentTime);
+        gain.gain.setValueAtTime(
+          kind === "drop" ? 0.045 : 0.065,
+          context.currentTime
+        );
         gain.gain.exponentialRampToValueAtTime(
           0.001,
           context.currentTime + (kind === "capture" ? 0.18 : 0.1)
@@ -232,9 +502,7 @@ export default function Home() {
         oscillator.connect(gain);
         gain.connect(context.destination);
         oscillator.start();
-        oscillator.stop(
-          context.currentTime + (kind === "capture" ? 0.18 : 0.1)
-        );
+        oscillator.stop(context.currentTime + (kind === "capture" ? 0.18 : 0.1));
       } catch {
         setSoundOn(false);
       }
@@ -242,24 +510,54 @@ export default function Home() {
     [soundOn]
   );
 
-  const resetGame = useCallback((nextMode: MatchMode = mode) => {
-    animationToken.current += 1;
-    setBoard(createBoard());
-    setTurn("white");
-    setFirstTurns({ black: true, white: true });
-    setBaskets({ black: 0, white: 0 });
-    setWinner(null);
-    setStats(EMPTY_STATS);
-    setHistory(["Board set: two beads in all 32 holes."]);
-    setMode(nextMode);
-    setAnimating(false);
-    setActivePit(null);
-    setLastLanding(null);
-    setHand(0);
-    setPhase("Player B starts from any non-empty hole in row C.");
-    setStartedAt(Date.now());
-    setElapsed(0);
-  }, [mode]);
+  const resetGame = useCallback(
+    (nextMode: MatchMode = mode) => {
+      animationToken.current += 1;
+      hideBead();
+      setBoard(createBoard());
+      setTurn("white");
+      setFirstTurns({ black: true, white: true });
+      setBaskets({ black: 0, white: 0 });
+      setWinner(null);
+      setShowResult(false);
+      setStats(EMPTY_STATS);
+      setLog([]);
+      setUndoStack([]);
+      setMode(nextMode);
+      setAnimating(false);
+      setActivePit(null);
+      setLastLanding(null);
+      setTrail([]);
+      setPreview(null);
+      setHand(0);
+      setPhase("Player B opens the match from any hole in row C.");
+      setStartedAt(Date.now());
+      setElapsed(0);
+    },
+    [hideBead, mode]
+  );
+
+  const showPreviewFor = useCallback(
+    (pit: PitRef) => {
+      if (!previewOn || animating || winner || !legal.has(pitKey(pit))) return;
+      try {
+        const plan = planMove(board, turn, pit, firstTurns[turn]);
+        setPreview({
+          path: new Set(
+            plan.steps
+              .filter((step) => step.kind === "drop")
+              .map((step) => pitKey(step.pit))
+          ),
+          landing: pitKey(plan.landing),
+          captures: new Set(plan.capturePits.map(pitKey)),
+          captured: plan.captured,
+        });
+      } catch {
+        setPreview(null);
+      }
+    },
+    [animating, board, firstTurns, legal, previewOn, turn, winner]
+  );
 
   const runMove = useCallback(
     async (start: PitRef) => {
@@ -274,73 +572,97 @@ export default function Home() {
         [player]: baskets[player] + plan.captured,
       };
 
+      setUndoStack((current) =>
+        [
+          { board, turn, firstTurns, baskets, stats, log, phase },
+          ...current,
+        ].slice(0, 30)
+      );
+
+      setPreview(null);
       setAnimating(true);
       setLastLanding(null);
+      setTrail([]);
       setPhase(`${PLAYER_NAME[player]} lifts ${pitKey(start)}.`);
+
+      // Where the current handful is being carried from.
+      let origin = pitKey(start);
 
       for (const step of plan.steps) {
         if (animationToken.current !== token) return;
-        setActivePit(pitKey(step.pit));
+        const key = pitKey(step.pit);
 
         if (step.kind === "pickup") {
+          setActivePit(key);
           setBoard((current) => applyStep(current, step));
           setHand(step.count);
+          origin = key;
           setPhase(
             step.reason === "start"
-              ? `${PLAYER_NAME[player]} lifts ${step.count} from ${pitKey(
-                  step.pit
-                )}.`
-              : `${pitKey(step.pit)} has ${step.count}; lift and relay.`
+              ? `${PLAYER_NAME[player]} lifts ${step.count} from ${key}.`
+              : `${key} holds ${step.count}. Lift them and carry on.`
           );
           playSound("pickup");
           await wait(timing.pickup);
         } else if (step.kind === "drop") {
+          setPhase(`One bead into ${key}.`);
+          placeBead(
+            centreOf(pitNodes.current.get(origin)),
+            centreOf(pitNodes.current.get(key)),
+            timing.drop,
+            player === "black" ? "black" : "white"
+          );
+          await wait(timing.drop);
+          if (animationToken.current !== token) return;
+          hideBead();
           setBoard((current) => applyStep(current, step));
           setHand((count) => Math.max(0, count - 1));
-          setPhase(`Place one bead in ${pitKey(step.pit)}.`);
+          setTrail((current) => [...current, key]);
+          setActivePit(key);
           playSound("drop");
-          await wait(timing.drop);
+          await wait(Math.round(timing.drop * 0.22));
         } else {
+          setActivePit(key);
+          setPhase(`${PLAYER_NAME[player]} takes a bead from ${key}.`);
+          placeBead(
+            centreOf(pitNodes.current.get(key)),
+            centreOf(basketNodes.current.get(player)),
+            timing.capture,
+            otherPlayer(player)
+          );
+          await wait(timing.capture);
+          if (animationToken.current !== token) return;
+          hideBead();
           setBoard((current) => applyStep(current, step));
           setBaskets((current) => ({
             ...current,
             [player]: current[player] + 1,
           }));
-          setPhase(
-            `Capture from ${pitKey(step.pit)} into ${
-              PLAYER_NAME[player]
-            }'s pot.`
-          );
           playSound("capture");
-          await wait(timing.capture);
         }
       }
 
       if (animationToken.current !== token) return;
+      hideBead();
 
       const next = otherPlayer(player);
-      const nextLegal = legalStarts(plan.board, next);
-      const majorityWinner =
-        nextBaskets[player] > 32
-          ? player
-          : nextBaskets[next] > 32
-          ? next
-          : null;
-      const noMoveWinner =
-        nextLegal.length === 0
-          ? nextBaskets.black === nextBaskets.white
-            ? "draw"
-            : nextBaskets.black > nextBaskets.white
-            ? "black"
-            : "white"
-          : null;
-      const resultWinner: Winner = majorityWinner || noMoveWinner;
+      const resultWinner: Winner =
+        totalForPlayer(plan.board, next) === 0 ? player : null;
+
+      const note = plan.captured
+        ? `${plan.captured} beads taken from column ${plan.landing.column}.`
+        : plan.captureBlocked && plan.captureGate
+        ? `${pitKey(plan.captureGate)} is empty, so that column is protected.`
+        : plan.landing.row === innerRow(player)
+        ? "Nothing opposite to take."
+        : "Ended in the outer row — no capture.";
 
       setBoard(plan.board);
       setBaskets(nextBaskets);
       setFirstTurns((current) => ({ ...current, [player]: false }));
       setLastLanding(pitKey(plan.landing));
       setActivePit(null);
+      setTrail([]);
       setHand(0);
       setStats((current) => ({
         moves: current.moves + 1,
@@ -349,37 +671,32 @@ export default function Home() {
         captures: current.captures + (plan.captured > 0 ? 1 : 0),
         longestRun: Math.max(current.longestRun, plan.sownCount),
       }));
-      setHistory((current) =>
+      setLog((current) =>
         [
-          `${PLAYER_NAME[player]}: ${pitKey(start)} → ${pitKey(
-            plan.landing
-          )} · ${plan.sownCount} placed · ${plan.captured} captured`,
+          {
+            player,
+            from: pitKey(start),
+            to: pitKey(plan.landing),
+            sown: plan.sownCount,
+            captured: plan.captured,
+            note,
+          },
           ...current,
-        ].slice(0, 7)
+        ].slice(0, 40)
       );
 
       if (resultWinner) {
         setWinner(resultWinner);
+        setShowResult(true);
         setPhase(
-          resultWinner === "draw"
-            ? "The match ends level."
-            : `${PLAYER_NAME[resultWinner]} wins with ${
-                nextBaskets[resultWinner]
-              } captured beads.`
+          `${PLAYER_NAME[resultWinner]} wins — ${PLAYER_NAME[next]} has no beads left.`
         );
       } else {
         setTurn(next);
-        setPhase(
-          plan.captured > 0
-            ? `${PLAYER_NAME[player]} captured ${plan.captured}. ${
-                PLAYER_NAME[next]
-              } now starts from row ${innerRow(next)}.`
-            : `${pitKey(plan.landing)} stopped the run${
-                plan.landing.row === innerRow(player)
-                  ? " with no opposite beads to collect"
-                  : " in the outer row, so there is no capture"
-              }. ${PLAYER_NAME[next]}'s turn.`
-        );
+        const opening = firstTurns[next]
+          ? `row ${innerRow(next)} for their opening run`
+          : "either of their rows";
+        setPhase(`${note} ${PLAYER_NAME[next]} plays from ${opening}.`);
         playSound("turn");
       }
 
@@ -389,9 +706,15 @@ export default function Home() {
       animating,
       baskets,
       board,
+      centreOf,
       firstTurns,
+      hideBead,
       legal,
+      log,
+      phase,
+      placeBead,
       playSound,
+      stats,
       timing.capture,
       timing.drop,
       timing.pickup,
@@ -399,6 +722,53 @@ export default function Home() {
       winner,
     ]
   );
+
+  const undoMove = useCallback(() => {
+    if (animating || undoStack.length === 0) return;
+    const [previous, ...rest] = undoStack;
+    animationToken.current += 1;
+    hideBead();
+    setBoard(previous.board);
+    setTurn(previous.turn);
+    setFirstTurns(previous.firstTurns);
+    setBaskets(previous.baskets);
+    setStats(previous.stats);
+    setLog(previous.log);
+    setPhase(previous.phase);
+    setUndoStack(rest);
+    setWinner(null);
+    setShowResult(false);
+    setLastLanding(null);
+    setTrail([]);
+    setPreview(null);
+    setHand(0);
+  }, [animating, hideBead, undoStack]);
+
+  const resignCurrentPlayer = useCallback(() => {
+    if (animating || winner) return;
+    const resigned = turn;
+    const victor = otherPlayer(resigned);
+    animationToken.current += 1;
+    hideBead();
+    setWinner(victor);
+    setShowResult(true);
+    setActivePit(null);
+    setHand(0);
+    setPhase(`${PLAYER_NAME[resigned]} resigned. ${PLAYER_NAME[victor]} wins.`);
+    setLog((current) =>
+      [
+        {
+          player: resigned,
+          from: "—",
+          to: "—",
+          sown: 0,
+          captured: 0,
+          note: "Resigned.",
+        },
+        ...current,
+      ].slice(0, 40)
+    );
+  }, [animating, hideBead, turn, winner]);
 
   function openPaidMatch() {
     setPaymentError("");
@@ -423,7 +793,7 @@ export default function Home() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          amount: 500,
+          amount: STAKE,
           currency: "UGX",
           phone,
           seat: seat + 1,
@@ -473,7 +843,9 @@ export default function Home() {
         current.map((status, index) => (index === seat ? "idle" : status))
       );
       setPaymentError(
-        error instanceof Error ? error.message : "Payment could not be completed."
+        error instanceof Error
+          ? error.message
+          : "Payment could not be completed."
       );
     }
   }
@@ -485,283 +857,404 @@ export default function Home() {
   }
 
   const columns = Array.from({ length: 8 }, (_, index) => index + 1);
-  const winnerLabel =
-    winner === "draw" ? "Draw" : winner ? PLAYER_NAME[winner] : null;
+  const seatsFunded = seatStatus.every((status) => status === "paid");
+
+  const previewFor = (key: string): "path" | "landing" | "capture" | null => {
+    if (!preview) return null;
+    if (preview.captures.has(key)) return "capture";
+    if (preview.landing === key) return "landing";
+    if (preview.path.has(key)) return "path";
+    return null;
+  };
+
+  const lockedSingles = ownedRows(turn).some((row) =>
+    board[row].some(
+      (seeds, index) => seeds === 1 && !legal.has(pitKey({ row, column: index + 1 }))
+    )
+  );
+
+  const coach = winner
+    ? {
+        title: "Match over",
+        body: `${PLAYER_NAME[winner]} takes it. Undo the last move to look again, or start a fresh board.`,
+      }
+    : preview
+    ? {
+        title: `Run ends at ${preview.landing}`,
+        body: preview.captured
+          ? `This run sows ${preview.path.size} beads and captures ${preview.captured} from the highlighted holes.`
+          : `This run sows ${preview.path.size} beads and captures nothing.`,
+      }
+    : firstTurns[turn]
+    ? {
+        title: `Opening run — row ${innerRow(turn)}`,
+        body: `${PLAYER_NAME[turn]}'s first run must begin in row ${innerRow(
+          turn
+        )}. The pair splits left and right, then the three on the left are lifted.`,
+      }
+    : lockedSingles
+    ? {
+        title: "One-bead holes are locked",
+        body: "A hole with a single bead cannot be chosen while any of your holes still holds two or more. They unlock when only singles remain.",
+      }
+    : {
+        title: "Pick a hole",
+        body: "Either of your rows is open now. Hover a hole to see where the run ends and what it would capture.",
+      };
 
   return (
-    <main>
+    <>
       <header className="topbar">
-        <a className="brand" href="#" aria-label="SORO home">
+        <div className="brand">
           <span className="brand-mark" aria-hidden="true">
             <i />
             <i />
             <i />
+            <i />
           </span>
-          <span>
+          <span className="brand-text">
             <b>SORO</b>
-            <small>Traditional Lugbara board game</small>
+            <span>Traditional Lugbara board game</span>
           </span>
-        </a>
+        </div>
         <div className="topbar-actions">
-          <button className="text-button" onClick={() => setShowRules(true)}>
-            Rules
+          <button
+            className="ghost-button"
+            aria-pressed={previewOn}
+            onClick={() => {
+              setPreviewOn((value) => !value);
+              setPreview(null);
+            }}
+          >
+            Move preview
           </button>
           <button
-            className={`sound-button ${soundOn ? "sound-button--on" : ""}`}
+            className="ghost-button"
+            aria-pressed={soundOn}
             onClick={() => setSoundOn((value) => !value)}
-            aria-label={soundOn ? "Mute move sounds" : "Turn on move sounds"}
           >
-            <span aria-hidden="true">{soundOn ? "♪" : "×"}</span>
-            {soundOn ? "Sound on" : "Muted"}
+            {soundOn ? "Sound on" : "Sound off"}
+          </button>
+          <button
+            className="ghost-button"
+            onClick={toggleTheme}
+            aria-label={
+              theme === "dark" ? "Switch to day table" : "Switch to night table"
+            }
+          >
+            {theme === "dark" ? "Day" : "Night"}
+          </button>
+          <button className="ghost-button" onClick={() => setShowRules(true)}>
+            Rules
           </button>
           <span className={`mode-pill mode-pill--${mode}`}>
-            {mode === "free" ? "Free local match" : "Live stake · 500 UGX"}
+            {mode === "free" ? "Free match" : `Staked · ${STAKE * 2} UGX pot`}
           </span>
         </div>
       </header>
 
-      <section className="game-shell">
-        <div className="intro-strip">
-          <div>
-            <span className="eyebrow">Local multiplayer · Lugbara tradition</span>
-            <h1>Lift the beads. Follow your left.</h1>
-            <p>
-              A four-row game of rhythm and foresight. White begins; one person
-              can control both sides while the rules are refined.
-            </p>
-          </div>
-          <div className="match-actions">
-            <button
-              className="secondary-button"
-              onClick={() => resetGame("free")}
-            >
-              <span>Start again</span>
-              <b>Free match</b>
-            </button>
-            <button className="stake-button" onClick={openPaidMatch}>
-              <span>Silicon Pay · live collection</span>
-              <b>500 UGX each</b>
-            </button>
-          </div>
-        </div>
+      <main className="stage">
+        <section className="table" aria-label="SORO board">
+          <Rail
+            player="black"
+            active={turn === "black" && !winner}
+            won={winner === "black"}
+            hand={turn === "black" ? hand : 0}
+          />
 
-        <div className="play-grid">
-          <section className="board-zone" aria-label="SORO game board">
-            <PlayerCard
+          <div className="table-body" ref={arenaRef}>
+            <Basket
               player="black"
-              active={turn === "black" && !winner}
-              captured={baskets.black}
-              direction="your left →"
+              count={baskets.black}
+              registerNode={registerBasket}
             />
 
-            <div className="board-and-baskets">
-              <CaptureBasket player="white" count={baskets.white} />
-
-              <div className="board-wrap">
-                <div className="coordinate-row coordinate-row--top">
+            <div className="board-frame">
+              <div className="board">
+                <div className="board-scale" aria-hidden="true">
                   <span />
                   {columns.map((column) => (
-                    <b key={column}>{column}</b>
+                    <span key={column}>{column}</span>
                   ))}
                 </div>
 
-                <div className="board">
-                  {hand > 0 && (
-                    <div className="hand-tracker" aria-live="polite">
-                      <span className={`player-piece player-piece--${turn}`} />
-                      <div>
-                        <b>{hand}</b>
-                        <small>in hand</small>
-                      </div>
-                    </div>
-                  )}
-                  <div className="board-ridge" aria-hidden="true" />
+                <div className="board-ridge" aria-hidden="true" />
 
-                  {ROWS.map((row) => (
-                    <div
-                      className={`pit-row pit-row--${row} ${
-                        row === "B" ? "pit-row--middle-top" : ""
-                      } ${row === "C" ? "pit-row--middle-bottom" : ""}`}
-                      key={row}
-                    >
-                      <span className="row-label">{row}</span>
-                      {columns.map((column) => {
-                        const pit: PitRef = { row, column };
-                        const key = pitKey(pit);
-                        return (
-                          <Pit
-                            key={key}
-                            pit={pit}
-                            seeds={board[row][column - 1]}
-                            enabled={
-                              !animating &&
-                              !winner &&
-                              ownerForRow(row) === turn &&
-                              legal.has(key)
-                            }
-                            active={activePit === key}
-                            landing={lastLanding === key}
-                            onSelect={runMove}
-                          />
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
+                {ROWS.map((row) => (
+                  <div className={`pit-row pit-row--${row}`} key={row}>
+                    <span className="row-tag" aria-hidden="true">
+                      {row}
+                      <em>{ROW_ARROW[row]}</em>
+                    </span>
+                    {columns.map((column) => {
+                      const pit: PitRef = { row, column };
+                      const key = pitKey(pit);
+                      const seeds = board[row][column - 1];
+                      return (
+                        <Pit
+                          key={key}
+                          pit={pit}
+                          seeds={seeds}
+                          enabled={
+                            !animating &&
+                            !winner &&
+                            ownerForRow(row) === turn &&
+                            legal.has(key)
+                          }
+                          locked={
+                            seeds === 1 &&
+                            ownerForRow(row) === turn &&
+                            !legal.has(key) &&
+                            (!firstTurns[turn] || row === innerRow(turn))
+                          }
+                          active={activePit === key}
+                          landing={lastLanding === key}
+                          trail={trailStrength.get(key) ?? 0}
+                          preview={previewFor(key)}
+                          registerNode={registerPit}
+                          onSelect={runMove}
+                          onPreview={showPreviewFor}
+                          onPreviewEnd={() => setPreview(null)}
+                        />
+                      );
+                    })}
+                  </div>
+                ))}
 
-                <div className="coordinate-row coordinate-row--bottom">
+                <div className="board-scale" aria-hidden="true">
                   <span />
                   {columns.map((column) => (
-                    <b key={column}>{column}</b>
+                    <span key={column}>{column}</span>
                   ))}
                 </div>
               </div>
-
-              <CaptureBasket player="black" count={baskets.black} />
             </div>
 
-            <PlayerCard
+            <Basket
               player="white"
-              active={turn === "white" && !winner}
-              captured={baskets.white}
-              direction="← your left"
+              count={baskets.white}
+              registerNode={registerBasket}
             />
 
-            <div className="turn-banner" role="status" aria-live="polite">
+            <div className="flying-bead" ref={beadRef} aria-hidden="true" />
+          </div>
+
+          <Rail
+            player="white"
+            active={turn === "white" && !winner}
+            won={winner === "white"}
+            hand={turn === "white" ? hand : 0}
+          />
+
+          <div className="status">
+            <div className="status-text" role="status" aria-live="polite">
+              <strong>
+                {winner
+                  ? `${PLAYER_NAME[winner]} wins`
+                  : animating
+                  ? `${PLAYER_NAME[turn]} is sowing`
+                  : `${PLAYER_NAME[turn]} to move`}
+              </strong>
+              <p>{phase}</p>
+            </div>
+            <div className="status-controls">
+              <label className="label" htmlFor="speed">
+                Pace
+              </label>
+              <select
+                id="speed"
+                value={speed}
+                onChange={(event) => setSpeed(event.target.value as Speed)}
+                disabled={animating}
+              >
+                <option value="natural">Natural</option>
+                <option value="quick">Quick</option>
+              </select>
+              <button
+                className="ghost-button"
+                onClick={undoMove}
+                disabled={animating || undoStack.length === 0}
+              >
+                Undo
+              </button>
+              <button
+                className="ghost-button ghost-button--alarm"
+                onClick={resignCurrentPlayer}
+                disabled={animating || Boolean(winner)}
+              >
+                Resign
+              </button>
+              <button className="ghost-button" onClick={() => resetGame()}>
+                New board
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <aside className="dashboard">
+          <section className="panel panel--turn">
+            <div className="panel-head">
+              <span className="label">Match</span>
+              <span>{mode === "free" ? "Free" : `${STAKE * 2} UGX`}</span>
+            </div>
+            <div className="turn-line">
               <span
-                className={`turn-dot turn-dot--${
-                  winner && winner !== "draw" ? winner : turn
-                }`}
+                className={`bead-swatch bead-swatch--${winner ?? turn}`}
                 aria-hidden="true"
               />
+              <span>
+                <strong>{PLAYER_NAME[winner ?? turn]}</strong>
+                <small>{winner ? "wins the match" : "to move"}</small>
+              </span>
+            </div>
+            <span className="label">Beads in play</span>
+            <div className="census-bar" aria-hidden="true">
+              <i style={{ flexGrow: Math.max(beadsInPlay.black, 0.4) }} />
+              <i style={{ flexGrow: Math.max(beadsInPlay.white, 0.4) }} />
+            </div>
+            <div className="census-legend">
+              <span>
+                <b>{beadsInPlay.black}</b> Player A
+              </span>
+              <span>
+                Player B <b>{beadsInPlay.white}</b>
+              </span>
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="panel-head">
+              <span className="label">Match stats</span>
+              <time>{formatTime(elapsed)}</time>
+            </div>
+            <div className="stat-grid">
               <div>
-                <strong>
-                  {winnerLabel
-                    ? `${winnerLabel}${winner === "draw" ? "" : " wins"}`
-                    : animating
-                    ? "Run in motion"
-                    : `${PLAYER_NAME[turn]} · ${PLAYER_COLOUR[turn]} to move`}
-                </strong>
-                <p>{phase}</p>
+                <b>{stats.moves}</b>
+                <span>moves played</span>
               </div>
-              <div className="turn-controls">
-                <label>
-                  <span>Motion</span>
-                  <select
-                    value={speed}
-                    onChange={(event) => setSpeed(event.target.value as Speed)}
-                    disabled={animating}
-                  >
-                    <option value="natural">Natural</option>
-                    <option value="quick">Quick test</option>
-                  </select>
-                </label>
-                <button onClick={() => resetGame()}>Restart</button>
+              <div>
+                <b>{stats.captures}</b>
+                <span>capturing runs</span>
+              </div>
+              <div>
+                <b>{stats.longestRun}</b>
+                <span>longest run</span>
+              </div>
+              <div>
+                <b>{stats.relays}</b>
+                <span>relays</span>
               </div>
             </div>
           </section>
 
-          <aside className="match-dashboard">
-            <section className="dashboard-hero">
-              <div className="section-heading">
-                <span>Match dashboard</span>
-                <span className="live-label">
-                  <i /> Local multiplayer
-                </span>
-              </div>
-              <div className="dashboard-turn">
-                <span className={`player-piece player-piece--${turn}`} />
-                <div>
-                  <small>Current seat</small>
-                  <strong>{winnerLabel || PLAYER_NAME[turn]}</strong>
-                </div>
-              </div>
-              <div className="score-line">
-                <div>
-                  <span>Player A</span>
-                  <b>{baskets.black}</b>
-                </div>
-                <i />
-                <div>
-                  <span>Player B</span>
-                  <b>{baskets.white}</b>
-                </div>
-              </div>
-            </section>
+          <section className="panel panel--log">
+            <div className="panel-head">
+              <span className="label">Run history</span>
+              <span>latest first</span>
+            </div>
+            {log.length === 0 ? (
+              <p className="log-empty">
+                No runs yet. Every hole starts with two beads.
+              </p>
+            ) : (
+              <ol className="log">
+                {log.map((entry, index) => (
+                  <li key={`${entry.from}-${entry.to}-${log.length - index}`}>
+                    <span className="log-index">{log.length - index}</span>
+                    <div className="log-body">
+                      <div className="log-move">
+                        <span
+                          className={`bead-swatch bead-swatch--${entry.player}`}
+                          aria-hidden="true"
+                        />
+                        <code>
+                          {entry.from} → {entry.to}
+                        </code>
+                        {entry.captured > 0 && (
+                          <span className="log-capture">+{entry.captured}</span>
+                        )}
+                      </div>
+                      <p className="log-note">{entry.note}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
 
-            <section className="dashboard-section">
-              <div className="section-heading">
-                <span>Match stats</span>
-                <span>{formatTime(elapsed)}</span>
-              </div>
-              <div className="stats-grid">
+          <section className="panel panel--coach">
+            <span className="label">What now</span>
+            <strong>{coach.title}</strong>
+            <p>{coach.body}</p>
+          </section>
+
+          <button className="primary-button" onClick={openPaidMatch}>
+            Play for {STAKE} UGX each
+          </button>
+        </aside>
+      </main>
+
+      <footer>
+        <p>SORO · A traditional Lugbara game · Built for self-hosting</p>
+        <span>Silicon Pay live collection adapter included</span>
+      </footer>
+
+      {winner && showResult && (
+        <div className="result" role="presentation">
+          <section
+            className="result-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="result-title"
+          >
+            <div className="result-crown">
+              <span
+                className={`bead-swatch bead-swatch--${winner}`}
+                aria-hidden="true"
+              />
+              <h2 id="result-title">{PLAYER_NAME[winner]} wins</h2>
+              <p>{phase}</p>
+            </div>
+            <div className="result-body">
+              <div className="result-figures">
+                <div>
+                  <b>{baskets[winner]}</b>
+                  <span>captured</span>
+                </div>
                 <div>
                   <b>{stats.moves}</b>
                   <span>moves</span>
                 </div>
                 <div>
-                  <b>{stats.beadsSown}</b>
-                  <span>placed</span>
-                </div>
-                <div>
-                  <b>{stats.relays}</b>
-                  <span>relays</span>
-                </div>
-                <div>
-                  <b>{stats.captures}</b>
-                  <span>captures</span>
-                </div>
-                <div>
-                  <b>{stats.longestRun}</b>
-                  <span>longest run</span>
-                </div>
-                <div>
-                  <b>{mode === "paid" ? "1K" : "—"}</b>
-                  <span>pot UGX</span>
+                  <b>{formatTime(elapsed)}</b>
+                  <span>duration</span>
                 </div>
               </div>
-            </section>
-
-            <section className="dashboard-section dashboard-section--history">
-              <div className="section-heading">
-                <span>Run history</span>
-                <span>latest first</span>
-              </div>
-              <ol className="move-log">
-                {history.map((entry, index) => (
-                  <li key={`${entry}-${index}`}>
-                    <span>{stats.moves - index > 0 ? stats.moves - index : "•"}</span>
-                    <p>{entry}</p>
-                  </li>
-                ))}
-              </ol>
-            </section>
-
-            <section className="dashboard-rule">
-              <span className="rule-index">B/C</span>
-              <div>
-                <strong>Inner-row starts</strong>
-                <p>
-                  Player A chooses row B. Player B chooses row C. Stopping in an
-                  outer row ends the turn without capture.
-                </p>
-              </div>
-            </section>
-          </aside>
+              {mode === "paid" && (
+                <div className="result-payout">
+                  Winner settlement
+                  <b>{(STAKE * 2).toLocaleString()} UGX</b>
+                  less confirmed provider charges
+                </div>
+              )}
+              <button className="primary-button" onClick={() => resetGame()}>
+                Play again
+              </button>
+              <button
+                className="primary-button primary-button--ghost"
+                onClick={() => setShowResult(false)}
+              >
+                Look at the final board
+              </button>
+            </div>
+          </section>
         </div>
-      </section>
-
-      <footer>
-        <p>
-          SORO · A traditional Lugbara game · Built for self-hosting
-        </p>
-        <span>Silicon Pay live collection adapter included</span>
-      </footer>
+      )}
 
       {showPayment && (
         <div className="modal-backdrop" role="presentation">
           <section
-            className="modal payment-modal"
+            className="modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="payment-title"
@@ -773,11 +1266,11 @@ export default function Home() {
             >
               ×
             </button>
-            <span className="eyebrow">Silicon Pay · live mobile money</span>
-            <h2 id="payment-title">Fund both match seats</h2>
+            <span className="label">Silicon Pay · live mobile money</span>
+            <h2 id="payment-title">Fund both seats</h2>
             <p className="modal-copy">
-              Each player contributes 500 UGX. The match unlocks only after the
-              provider confirms both transactions as successful.
+              Each player contributes {STAKE} UGX. The match unlocks only after
+              the provider confirms both transactions as successful.
             </p>
 
             <div className="seat-list">
@@ -787,19 +1280,24 @@ export default function Home() {
                 return (
                   <div className="payment-seat" key={seat}>
                     <div className="payment-seat-heading">
-                      <span className={`player-piece player-piece--${player}`} />
+                      <span
+                        className={`bead-swatch bead-swatch--${player}`}
+                        aria-hidden="true"
+                      />
                       <div>
                         <strong>{PLAYER_NAME[player]}</strong>
-                        <span>500 UGX · {PLAYER_COLOUR[player]}</span>
+                        <span>
+                          {STAKE} UGX · {PLAYER_COLOUR[player]}
+                        </span>
                       </div>
                       <em className={`seat-status seat-status--${status}`}>
                         {status === "idle"
                           ? "Not paid"
                           : status === "requesting"
-                          ? "Sending…"
+                          ? "Sending"
                           : status === "pending"
                           ? "Confirm on phone"
-                          : "✓ Paid"}
+                          : "Paid"}
                       </em>
                     </div>
                     <div className="payment-seat-action">
@@ -835,17 +1333,17 @@ export default function Home() {
 
             <div className="settlement-line">
               <span>Gross match pot</span>
-              <b>1,000 UGX</b>
+              <b>{(STAKE * 2).toLocaleString()} UGX</b>
               <span>Winner settlement</span>
-              <b>Pot less confirmed provider charges</b>
+              <b>Pot less charges</b>
             </div>
 
             <button
               className="primary-button"
-              disabled={!seatStatus.every((status) => status === "paid")}
+              disabled={!seatsFunded}
               onClick={startPaidMatch}
             >
-              Open paid match
+              {seatsFunded ? "Open paid match" : "Waiting for both seats"}
             </button>
             <small className="safety-note">
               SORO never asks for a PIN. Silicon Pay sends the approval prompt
@@ -870,54 +1368,76 @@ export default function Home() {
             >
               ×
             </button>
-            <span className="eyebrow">Rules reconstructed from your runs</span>
+            <span className="label">Rules reconstructed from your runs</span>
             <h2 id="rules-title">Follow the left of the player.</h2>
             <ol>
               <li>
                 <b>Set</b>
                 <p>
                   Two players use 32 holes, A1–D8. Every hole begins with two
-                  beads. Player A is Black; Player B is White.
+                  beads. Player A is Black and owns rows A and B; Player B is
+                  White and owns rows C and D.
                 </p>
               </li>
               <li>
                 <b>Start</b>
                 <p>
-                  White begins from row C. Black starts from row B. Every new
-                  run must begin from a non-empty inner-row hole.
+                  White&apos;s first run begins from row C; Black&apos;s first
+                  run begins from row B. After that, a player may begin from
+                  either of their two rows.
                 </p>
               </li>
               <li>
                 <b>Open</b>
                 <p>
-                  On each player&apos;s first run, their original pair splits
-                  to the two adjacent holes; the three on their left are lifted
-                  to continue.
+                  On each player&apos;s first run, their original pair splits to
+                  the two adjacent holes; the three on their left are lifted to
+                  continue.
+                </p>
+              </li>
+              <li>
+                <b>Choose</b>
+                <p>
+                  Choose a non-empty hole. A hole with one bead cannot be chosen
+                  while any of that player&apos;s holes contains two or more
+                  beads. One-bead holes unlock when only singles remain.
                 </p>
               </li>
               <li>
                 <b>Relay</b>
                 <p>
                   Sow one bead at a time along that player&apos;s left-hand
-                  route. If the final bead joins other beads, lift the whole
-                  hole and continue.
+                  route. If the final bead joins other beads, lift the whole hole
+                  and continue.
                 </p>
               </li>
               <li>
                 <b>Capture</b>
                 <p>
-                  A run stops when its final bead lands in an empty hole. If
-                  that hole is in the inner row, capture both opposing holes in
-                  the same column. Outer-row stops do not capture.
+                  A run stops when its final bead lands in an empty hole. If that
+                  hole is in the inner row, first check the opponent&apos;s inner
+                  hole in the same column. Only when it contains beads may both
+                  opposing holes be captured. If it is empty, nothing in that
+                  column is captured. Outer-row stops do not capture.
+                </p>
+              </li>
+              <li>
+                <b>Win</b>
+                <p>
+                  The match ends when a player has no beads left in either row,
+                  or when a player resigns. The other player wins.
                 </p>
               </li>
             </ol>
-            <button className="primary-button" onClick={() => setShowRules(false)}>
+            <button
+              className="primary-button"
+              onClick={() => setShowRules(false)}
+            >
               Return to the board
             </button>
           </section>
         </div>
       )}
-    </main>
+    </>
   );
 }

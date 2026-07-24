@@ -30,6 +30,8 @@ export type MovePlan = {
   landing: PitRef;
   captured: number;
   capturePits: PitRef[];
+  captureBlocked: boolean;
+  captureGate: PitRef | null;
   relayCount: number;
   sownCount: number;
   openingSplit: boolean;
@@ -120,11 +122,36 @@ export function innerRow(player: Player): RowName {
   return player === "black" ? "B" : "C";
 }
 
-export function legalStarts(board: Board, player: Player): PitRef[] {
-  const row = innerRow(player);
-  return board[row]
-    .map((seeds, index) => ({ seeds, pit: { row, column: index + 1 } as PitRef }))
-    .filter(({ seeds }) => seeds > 0)
+export function ownedRows(player: Player): RowName[] {
+  return player === "black" ? ["A", "B"] : ["C", "D"];
+}
+
+export function totalForPlayer(board: Board, player: Player): number {
+  return ownedRows(player).reduce(
+    (total, row) =>
+      total + board[row].reduce((rowTotal, seeds) => rowTotal + seeds, 0),
+    0
+  );
+}
+
+export function legalStarts(
+  board: Board,
+  player: Player,
+  isPlayersFirstTurn: boolean
+): PitRef[] {
+  const eligibleRows = isPlayersFirstTurn ? [innerRow(player)] : ownedRows(player);
+  const occupied = eligibleRows.flatMap((row) =>
+    board[row]
+      .map((seeds, index) => ({
+        seeds,
+        pit: { row, column: index + 1 } as PitRef,
+      }))
+      .filter(({ seeds }) => seeds > 0)
+  );
+
+  const hasMultipleBeadHole = occupied.some(({ seeds }) => seeds > 1);
+  return occupied
+    .filter(({ seeds }) => !hasMultipleBeadHole || seeds > 1)
     .map(({ pit }) => pit);
 }
 
@@ -146,8 +173,17 @@ export function planMove(
   start: PitRef,
   isPlayersFirstTurn: boolean
 ): MovePlan {
-  if (start.row !== innerRow(player)) {
-    throw new Error("A SORO run must start from the player's inner row.");
+  const legal = legalStarts(sourceBoard, player, isPlayersFirstTurn);
+  if (!legal.some((pit) => samePit(pit, start))) {
+    if (isPlayersFirstTurn && start.row !== innerRow(player)) {
+      throw new Error("A player's first SORO run must start from the inner row.");
+    }
+    if (pitSeeds(sourceBoard, start) === 1) {
+      throw new Error(
+        "A one-bead hole cannot be chosen while an owned hole has more than one bead."
+      );
+    }
+    throw new Error("Choose an eligible non-empty hole that you own.");
   }
 
   const board = cloneBoard(sourceBoard);
@@ -214,10 +250,20 @@ export function planMove(
     throw new Error("The run exceeded the safety limit.");
   }
 
-  const capturePits =
-    current.row === innerRow(player)
-      ? opponentCapturePits(player, current.column)
-      : [];
+  let capturePits: PitRef[] = [];
+  let captureBlocked = false;
+  let captureGate: PitRef | null = null;
+
+  if (current.row === innerRow(player)) {
+    const candidates = opponentCapturePits(player, current.column);
+    const opponent = player === "black" ? "white" : "black";
+    captureGate =
+      candidates.find((pit) => pit.row === innerRow(opponent)) ?? null;
+    captureBlocked =
+      captureGate !== null && pitSeeds(board, captureGate) === 0;
+    capturePits = captureBlocked ? [] : candidates;
+  }
+
   let captured = 0;
 
   for (const pit of capturePits) {
@@ -234,6 +280,8 @@ export function planMove(
     landing: current,
     captured,
     capturePits,
+    captureBlocked,
+    captureGate,
     relayCount,
     sownCount,
     openingSplit,
@@ -251,4 +299,3 @@ export function applyStep(board: Board, step: MoveStep): Board {
   }
   return next;
 }
-
