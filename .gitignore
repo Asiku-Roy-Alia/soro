@@ -44,3 +44,6 @@ next-env.d.ts
 /work/
 .devserver.*.log
 .dev-server.*.log
+
+# local match database
+/data/

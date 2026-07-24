@@ -321,6 +321,270 @@ h3 {
 }
 
 /* ============================================================
+   Lobby
+   ============================================================ */
+
+.lobby {
+  margin: 0 auto;
+  max-width: 940px;
+  padding: var(--s7) var(--s6) var(--s6);
+}
+
+.lobby-head {
+  margin-bottom: var(--s6);
+  max-width: 620px;
+}
+
+.lobby-head h1 {
+  font-size: var(--fs-4xl);
+  margin: var(--s2) 0 var(--s3);
+}
+
+.lobby-head p {
+  color: var(--ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  margin: 0;
+}
+
+.mode-grid {
+  display: grid;
+  gap: var(--s3);
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+}
+
+.mode-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s5);
+  text-align: left;
+  transition: transform 160ms var(--ease), border-color 160ms var(--ease);
+}
+
+.mode-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-3px);
+}
+
+.mode-card strong {
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 500;
+}
+
+.mode-card p {
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  margin: 0;
+}
+
+.mode-card em {
+  color: var(--ink-3);
+  font-size: var(--fs-2xs);
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  margin-top: var(--s2);
+  text-transform: uppercase;
+}
+
+.mode-icon {
+  align-items: center;
+  color: var(--accent);
+  display: flex;
+  font-size: var(--fs-xl);
+  gap: 4px;
+  height: 34px;
+}
+
+.mode-icon .bead-swatch {
+  height: 26px;
+  width: 26px;
+}
+
+.lobby-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-md);
+  margin: 0 auto;
+  max-width: 560px;
+  padding: var(--s5);
+}
+
+.lobby-panel h2 {
+  font-size: var(--fs-2xl);
+  margin: var(--s3) 0 var(--s4);
+}
+
+.lobby-copy {
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  margin: 0 0 var(--s4);
+}
+
+.lobby-back {
+  background: none;
+  border: 0;
+  color: var(--ink-3);
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  padding: 0;
+}
+
+.lobby-back:hover {
+  color: var(--ink);
+}
+
+.level-list {
+  display: grid;
+  gap: var(--s2);
+  margin-bottom: var(--s5);
+}
+
+.level-card {
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  cursor: pointer;
+  display: grid;
+  gap: 2px var(--s3);
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: var(--s3);
+  text-align: left;
+}
+
+.level-card--on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.level-rank {
+  color: var(--accent);
+  font-size: var(--fs-2xs);
+  grid-row: span 2;
+  letter-spacing: 2px;
+  padding-top: 3px;
+}
+
+.level-rank i {
+  color: var(--line-strong);
+  font-style: normal;
+}
+
+.level-card strong {
+  font-size: var(--fs-md);
+}
+
+.level-card p {
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  margin: 0;
+}
+
+.seat-choice,
+.stake-choice {
+  margin-bottom: var(--s5);
+}
+
+.seat-choice > div,
+.stake-choice > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+
+.seat-chip {
+  align-items: center;
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  border-radius: 99px;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: var(--fs-sm);
+  gap: var(--s2);
+  padding: 8px 14px;
+}
+
+.seat-chip--on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.seat-chip .bead-swatch {
+  height: 18px;
+  width: 18px;
+}
+
+.seat-chip em {
+  color: var(--ink-3);
+  font-size: var(--fs-2xs);
+  font-style: normal;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.field {
+  display: block;
+  margin-bottom: var(--s4);
+}
+
+.field input {
+  background: var(--bg-tint);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  display: block;
+  font-size: var(--fs-md);
+  margin-top: var(--s2);
+  padding: 11px 12px;
+  width: 100%;
+}
+
+.lobby-divider {
+  align-items: center;
+  color: var(--ink-3);
+  display: flex;
+  font-size: var(--fs-xs);
+  gap: var(--s3);
+  margin: var(--s5) 0;
+}
+
+.lobby-divider::before,
+.lobby-divider::after {
+  background: var(--line);
+  content: "";
+  flex: 1;
+  height: 1px;
+}
+
+.code-display {
+  background: var(--bg-tint);
+  border-radius: var(--r-md);
+  margin-bottom: var(--s4);
+  padding: var(--s4);
+  text-align: center;
+}
+
+.code-display b {
+  display: block;
+  font-family: var(--font-num);
+  font-size: var(--fs-3xl);
+  letter-spacing: 0.24em;
+  margin-top: var(--s2);
+}
+
+/* ============================================================
    Stage — board first, dashboard beside it
    ============================================================ */
 
@@ -344,6 +608,83 @@ h3 {
   gap: var(--s2);
   min-width: 0;
   padding: var(--s4);
+}
+
+/* Mode, code and connection strip above the board */
+.table-bar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  padding-bottom: var(--s2);
+}
+
+.table-bar .ghost-button {
+  margin-left: auto;
+}
+
+.code-chip {
+  align-items: center;
+  background: var(--surface-2);
+  border-radius: 99px;
+  display: inline-flex;
+  gap: var(--s2);
+  padding: 6px 14px;
+}
+
+.code-chip b {
+  font-family: var(--font-num);
+  font-size: var(--fs-sm);
+  letter-spacing: 0.14em;
+}
+
+.link-state {
+  align-items: center;
+  display: inline-flex;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  gap: 6px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.link-state::before {
+  border-radius: 50%;
+  content: "";
+  height: 7px;
+  width: 7px;
+}
+
+.link-state--live {
+  color: var(--accent);
+}
+
+.link-state--live::before {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.link-state--connecting {
+  color: var(--ink-3);
+}
+
+.link-state--connecting::before {
+  background: var(--ink-3);
+}
+
+.link-state--lost {
+  color: var(--alarm);
+}
+
+.link-state--lost::before {
+  animation: blink 1s steps(2, start) infinite;
+  background: var(--alarm);
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
 }
 
 /* ---------- Player rails ---------- */
@@ -440,6 +781,55 @@ h3 {
 .rail-state--won {
   background: var(--highlight);
   color: #23180a;
+}
+
+.rail-state--think {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.rail-state--think::after {
+  animation: think-dots 1.2s steps(4, end) infinite;
+  content: "";
+}
+
+@keyframes think-dots {
+  0% {
+    content: "";
+  }
+  25% {
+    content: ".";
+  }
+  50% {
+    content: "..";
+  }
+  75% {
+    content: "...";
+  }
+}
+
+/* Online presence light beside a seat name */
+.presence {
+  border-radius: 50%;
+  display: inline-block;
+  height: 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+  width: 8px;
+}
+
+.presence--here {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.presence--away {
+  background: var(--alarm);
+}
+
+.presence--empty {
+  background: transparent;
+  border: 1px solid var(--line-strong);
 }
 
 /* ---------- Table body: basket · board · basket ---------- */
