@@ -4,9 +4,12 @@ const { createServer } = require("node:http");
 const { parse } = require("node:url");
 const next = require("next");
 
-const hostname = "127.0.0.1";
-const port = Number.parseInt(process.env.PORT || "3000", 10);
-const app = next({ dev: false, hostname, port });
+// Passenger intercepts listen() and hands the app its own socket. PORT may be
+// a Unix socket path rather than a number, so it is passed through untouched:
+// parsing it to an integer yields NaN, and the app then binds a random port
+// that LiteSpeed cannot reach — which looks exactly like a 404 from the site.
+const listenTarget = process.env.PORT || 3000;
+const app = next({ dev: false });
 const handle = app.getRequestHandler();
 
 app
@@ -23,7 +26,7 @@ app
         console.error("Server failed", error);
         process.exit(1);
       })
-      .listen(port, hostname);
+      .listen(listenTarget);
   })
   .catch((error) => {
     console.error("Next.js failed to start", error);
