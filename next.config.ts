@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Produces a self-contained Node server suitable for cPanel's Node.js App.
+  output: "standalone",
 };
 
 export default nextConfig;

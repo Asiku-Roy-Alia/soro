@@ -1,21 +1,13 @@
 import { NextResponse } from "next/server";
+import { MatchError } from "../../../server/matches.ts";
+import {
+  beginSeatPayment,
+  sendSeatPayment,
+} from "../../../server/payments.ts";
+import { MomoError } from "../../../server/mtn-momo.ts";
 
 export const runtime = "nodejs";
-
-const DEFAULT_PAYMENT_ENDPOINT = "https://silicon-pay.com/process_payments";
-
-function makeReference(seat: number) {
-  return `SORO-${Date.now()}-${seat}-${crypto.randomUUID().slice(0, 8)}`;
-}
-
-async function readProviderResponse(response: Response) {
-  const body = await response.text();
-  try {
-    return JSON.parse(body) as { status?: string; message?: string };
-  } catch {
-    return { status: response.ok ? "UNKNOWN" : "FAILED", message: body };
-  }
-}
+export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
@@ -23,91 +15,71 @@ export async function POST(request: Request) {
       amount?: number;
       currency?: string;
       phone?: string;
-      seat?: number;
+      matchId?: string;
+      token?: string;
     };
 
     if (
       input.amount !== 500 ||
       input.currency !== "UGX" ||
       !input.phone ||
-      !/^256\d{9}$/.test(input.phone)
+      !/^(?:256\d{9}|467331234\d{2})$/.test(input.phone) ||
+      !input.matchId ||
+      !input.token
     ) {
       return NextResponse.json(
         {
           ok: false,
           message:
-            "A 500 UGX stake and a valid Ugandan mobile number are required.",
+            "A valid match seat, 500 UGX stake and MTN mobile number are required.",
         },
         { status: 400 }
       );
     }
 
-    const encryptionKey = process.env.SILICON_PAY_ENCRYPTION_KEY;
-    const appUrl = process.env.APP_URL;
-
-    if (!encryptionKey || !appUrl) {
-      return NextResponse.json(
-        {
-          ok: false,
-          message:
-            "The live Silicon Pay key and public callback URL are not configured.",
-        },
-        { status: 503 }
-      );
-    }
-
-    const txRef = makeReference(input.seat || 1);
-    const providerResponse = await fetch(
-      process.env.SILICON_PAY_COLLECTION_ENDPOINT || DEFAULT_PAYMENT_ENDPOINT,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          req: "mobile_money",
-          currency: "UGX",
-          phone: input.phone,
-          encryption_key: encryptionKey,
-          amount: 500,
-          emailAddress:
-            process.env.PAYMENT_RECEIPT_EMAIL || "payments@example.com",
-          call_back: `${appUrl.replace(/\/$/, "")}/api/payments/webhook`,
-          txRef,
-        }),
-        signal: AbortSignal.timeout(20_000),
-      }
+    const started = beginSeatPayment(
+      input.matchId,
+      input.token,
+      input.amount
     );
-
-    const providerData = await readProviderResponse(providerResponse);
-    const accepted =
-      providerResponse.ok &&
-      providerData.status?.toLowerCase() === "successful";
+    const payment = started.created
+      ? await sendSeatPayment(started.payment, input.phone)
+      : started.payment;
 
     return NextResponse.json(
       {
-        ok: accepted,
+        ok: true,
         live: true,
-        status: providerData.status,
+        provider: "MTN MoMo",
+        status: payment.status,
         message:
-          providerData.message ||
-          (accepted
-            ? "Payment prompt sent to the customer."
-            : "The provider did not accept the collection."),
-        txRef,
+          payment.status === "PENDING"
+            ? "Payment prompt sent. Approve it on the MTN MoMo phone."
+            : "This seat already has a payment in progress.",
+        referenceId: payment.referenceId,
       },
-      { status: accepted ? 200 : 502 }
+      { status: 200 }
     );
   } catch (error) {
     const timedOut =
       error instanceof Error &&
       (error.name === "TimeoutError" || error.name === "AbortError");
+    const status =
+      error instanceof MatchError
+        ? error.status
+        : error instanceof MomoError && error.status >= 400 && error.status < 500
+        ? error.status
+        : 502;
     return NextResponse.json(
       {
         ok: false,
         message: timedOut
-          ? "Silicon Pay did not respond in time."
-          : "The live payment request could not be processed.",
+          ? "MTN MoMo did not respond in time."
+          : error instanceof Error
+          ? error.message
+          : "The MTN MoMo payment request could not be processed.",
       },
-      { status: 502 }
+      { status }
     );
   }
 }

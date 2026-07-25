@@ -408,6 +408,21 @@ export function markSeatPaid(matchId: string, token: string) {
   return toPublic(readMatch(matchId));
 }
 
+/** Used only after a server-to-server payment reconciliation succeeds. */
+export function markSeatPaidBySeat(matchId: string, seat: Player) {
+  const result = database()
+    .prepare("UPDATE seats SET paid = 1 WHERE match_id = ? AND seat = ?")
+    .run(matchId, seat);
+  if (result.changes !== 1) {
+    throw new MatchError("The funded seat no longer exists.", 404);
+  }
+  database()
+    .prepare("UPDATE matches SET version = version + 1, updated_at = ? WHERE id = ?")
+    .run(Date.now(), matchId);
+  publish(matchId);
+  return toPublic(readMatch(matchId));
+}
+
 export function listMoves(matchId: string): PublicMove[] {
   return (
     database()

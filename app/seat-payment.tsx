@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { PLAYER_COLOUR, PLAYER_NAME, type Player } from "./game-engine";
 
-type Stage = "idle" | "requesting" | "pending" | "confirming" | "paid";
+type Stage = "idle" | "requesting" | "pending" | "paid";
 
 const wait = (milliseconds: number) =>
   new Promise((resolve) => window.setTimeout(resolve, milliseconds));
@@ -33,8 +33,8 @@ export function SeatPayment({
   const [error, setError] = useState("");
 
   const pay = async () => {
-    if (!/^256\d{9}$/.test(phone)) {
-      setError("Use the Uganda format 2567XXXXXXXX.");
+    if (!/^(?:256\d{9}|467331234\d{2})$/.test(phone)) {
+      setError("Use 2567XXXXXXXX, or an MTN sandbox test number.");
       return;
     }
     setError("");
@@ -48,16 +48,17 @@ export function SeatPayment({
           amount: stake,
           currency: "UGX",
           phone,
-          seat: seat === "white" ? 2 : 1,
+          matchId,
+          token,
         }),
       });
       const data = (await response.json()) as {
         ok?: boolean;
-        txRef?: string;
+        referenceId?: string;
         message?: string;
       };
-      if (!response.ok || !data.ok || !data.txRef) {
-        throw new Error(data.message || "Silicon Pay rejected the collection.");
+      if (!response.ok || !data.ok || !data.referenceId) {
+        throw new Error(data.message || "MTN MoMo rejected the collection.");
       }
 
       setStage("pending");
@@ -67,32 +68,34 @@ export function SeatPayment({
         const statusResponse = await fetch("/api/payments/status", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ txRef: data.txRef }),
+          body: JSON.stringify({
+            matchId,
+            token,
+            referenceId: data.referenceId,
+          }),
         });
         const statusData = (await statusResponse.json()) as {
           status?: string;
+          funded?: boolean;
           message?: string;
         };
+        if (!statusResponse.ok) {
+          throw new Error(
+            statusData.message || "MTN MoMo could not check the payment."
+          );
+        }
         const providerStatus = statusData.status?.toUpperCase();
 
-        if (providerStatus === "SUCCESSFUL") {
-          setStage("confirming");
-          const claim = await fetch(`/api/match/${matchId}/paid`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token, txRef: data.txRef }),
-          });
-          const claimData = (await claim.json()) as {
-            ok?: boolean;
-            message?: string;
-          };
-          if (!claimData.ok) {
-            throw new Error(claimData.message || "The seat could not be funded.");
-          }
+        if (providerStatus === "SUCCESSFUL" && statusData.funded) {
           setStage("paid");
           return;
         }
-        if (providerStatus === "FAILED" || providerStatus === "CANCELLED") {
+        if (
+          providerStatus === "FAILED" ||
+          providerStatus === "REJECTED" ||
+          providerStatus === "EXPIRED" ||
+          providerStatus === "CANCELLED"
+        ) {
           throw new Error(statusData.message || `Payment ${providerStatus}.`);
         }
       }
@@ -118,7 +121,7 @@ export function SeatPayment({
         aria-modal="true"
         aria-labelledby="seat-payment-title"
       >
-        <span className="label">Silicon Pay · live mobile money</span>
+        <span className="label">MTN MoMo · secure mobile money</span>
         <h2 id="seat-payment-title">Fund your seat</h2>
         <p className="modal-copy">
           You are seated as{" "}
@@ -156,8 +159,6 @@ export function SeatPayment({
             ? "Sending the request…"
             : stage === "pending"
             ? "Approve the prompt on your phone…"
-            : stage === "confirming"
-            ? "Confirming with the provider…"
             : "Waiting for your opponent to pay…"}
         </button>
 
@@ -170,9 +171,9 @@ export function SeatPayment({
         </button>
 
         <small className="safety-note">
-          SORO never asks for a PIN. Silicon Pay sends the approval prompt
-          directly to your phone, and your seat is only credited once the
-          provider confirms the payment to our server.
+          SORO never asks for a PIN. MTN MoMo sends the approval prompt directly
+          to your phone, and your seat is only credited after our server
+          independently confirms the payment with MTN.
         </small>
       </section>
     </div>

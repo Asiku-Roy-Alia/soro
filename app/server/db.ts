@@ -8,7 +8,9 @@ import { dirname, resolve } from "node:path";
  * it defaults to ./data/soro.db relative to the working directory.
  */
 
-const DB_PATH = resolve(process.env.SORO_DB_PATH || "data/soro.db");
+const DB_PATH = resolve(
+  /* turbopackIgnore: true */ process.env.SORO_DB_PATH || "data/soro.db"
+);
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -52,8 +54,25 @@ CREATE TABLE IF NOT EXISTS moves (
   PRIMARY KEY (match_id, ply)
 );
 
+CREATE TABLE IF NOT EXISTS payments (
+  reference_id             TEXT PRIMARY KEY,
+  external_id              TEXT NOT NULL UNIQUE,
+  match_id                 TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  seat                     TEXT NOT NULL,
+  amount                   INTEGER NOT NULL,
+  currency                 TEXT NOT NULL,
+  provider_status          TEXT NOT NULL,
+  financial_transaction_id TEXT,
+  created_at               INTEGER NOT NULL,
+  updated_at               INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_matches_code ON matches(code);
 CREATE INDEX IF NOT EXISTS idx_seats_token ON seats(token);
+CREATE INDEX IF NOT EXISTS idx_payments_match ON payments(match_id, seat);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_active_seat
+  ON payments(match_id, seat)
+  WHERE provider_status IN ('CREATED', 'PENDING', 'SUCCESSFUL');
 `;
 
 type Globals = typeof globalThis & { __soroDb?: DatabaseSync };

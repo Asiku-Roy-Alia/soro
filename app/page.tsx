@@ -190,7 +190,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
       <footer>
         <p>SORO · A traditional Lugbara game · Built for self-hosting</p>
-        <span>Silicon Pay live collection adapter included</span>
+        <span>MTN MoMo Collections adapter included</span>
       </footer>
 
       {showRules && <RulesModal onClose={() => setShowRules(false)} />}

@@ -42,6 +42,7 @@ next-env.d.ts
 /.wrangler/
 /outputs/
 /work/
+/release/
 .devserver.*.log
 .dev-server.*.log
 

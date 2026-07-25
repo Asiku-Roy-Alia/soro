@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "package:namecheap": "npm run build && node scripts/prepare-namecheap.mjs",
     "start": "next start",
     "test": "node --test \"tests/**/*.test.ts\"",
     "lint": "eslint . --ignore-pattern .next"

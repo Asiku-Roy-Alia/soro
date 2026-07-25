@@ -108,31 +108,71 @@ npm run build
 npm start
 ```
 
-## Live Silicon Pay configuration
+## MTN MoMo Collections configuration
 
-`.env.local` contains replaceable dummy values. Insert the merchant values
-before requesting a live payment:
+The payment adapter supports both MTN's sandbox and the Uganda production
+environment. Start with the sandbox values:
 
 ```env
-SILICON_PAY_ENCRYPTION_KEY=your-encryption-key
-SILICON_PAY_SECRET_KEY=your-secret-key
-APP_URL=https://your-domain.example
-PAYMENT_RECEIPT_EMAIL=payments@your-domain.example
+MOMO_API_BASE_URL=https://sandbox.momodeveloper.mtn.com
+MOMO_TARGET_ENVIRONMENT=sandbox
+MOMO_CURRENCY=EUR
+MOMO_SANDBOX_AMOUNT=1000
+MOMO_COLLECTION_SUBSCRIPTION_KEY=your-collections-primary-key
+MOMO_API_USER=your-sandbox-api-user-uuid
+MOMO_API_KEY=your-sandbox-api-key
+APP_URL=https://soro.tavekconsults.com
 ```
 
-The application sends real collection requests to
-`https://silicon-pay.com/process_payments`, polls
-`/transaction_status/{txRef}`, and validates callback `secure_hash` values.
-There is no simulated-success fallback.
+MTN's sandbox requires `EUR` and uses scenario amounts; `1000` represents a
+successful test. No real 1,000 EUR charge occurs. The product UI still
+represents the business stake as 500 UGX. After MTN approves the business for
+production, remove `MOMO_SANDBOX_AMOUNT`, replace the credentials and use:
+
+```env
+MOMO_API_BASE_URL=https://proxy.momoapi.mtn.com
+MOMO_TARGET_ENVIRONMENT=mtnuganda
+MOMO_CURRENCY=UGX
+```
+
+Every request-to-pay reference is recorded against one match and one seat.
+Callbacks are never trusted by themselves: the server fetches the transaction
+from MTN and verifies its amount, currency and external ID before funding the
+seat. The browser also polls MTN status through the server, so a missed callback
+does not strand a successful payment.
+
+## Namecheap shared-hosting deployment
+
+The app is a Node service, not a static website. It uses a Next.js standalone
+build so it can run through cPanel's **Setup Node.js App** feature.
+
+1. In cPanel, open **Domains**, create `soro.tavekconsults.com`, deselect
+   **Share document root**, and give it its own folder.
+2. Open **Setup Node.js App** and create a production app:
+   - Node.js version: 24
+   - Application URL: `https://soro.tavekconsults.com`
+   - Application root: a private folder such as `soro-app`
+   - Startup file: `server.js`
+3. Locally run `npm run package:namecheap`. Upload the contents of
+   `release/namecheap` into the application root. The `public` and
+   `.next/static` folders must be included.
+4. Click **Run NPM Install** in cPanel. Do not upload a `node_modules` folder:
+   CloudLinux creates it as a symlink to the application's virtual environment.
+5. Add every variable from `.env.example` in the Node app settings. Use an
+   absolute database path outside the uploaded app folder, for example
+   `/home/CPANEL_USERNAME/soro-data/soro.db`.
+6. Start or restart the Node app. In **Namecheap SSL**, confirm that the
+   subdomain has a valid certificate and HTTPS redirect.
+
+The release folder is intentionally ignored by Git. Keep `.env.local`, API
+keys, the SQLite database and cPanel credentials out of uploads and source
+control.
 
 ## Production work still required
 
-Matches, seats and move history are now persisted, and a seat is only marked
-funded after the server re-checks the reference with the provider — a client
-cannot claim to have paid. Still outstanding before public real-money matches:
-authenticated player accounts, webhook-driven reconciliation rather than
-client-initiated confirmation, age and identity controls, dispute handling, and
-the provider-confirmed disbursement endpoint and transaction-fee schedule. The
-public Silicon Pay collection guide does not document the winner-payout
-endpoint, so the current build does not invent one — the result is recorded,
-but paying the winner out is still a manual step.
+Matches, seats, move history and payment attempts are persisted, and a seat is
+only funded after server-to-server MTN reconciliation. Still outstanding before
+public real-money matches: authenticated player accounts, age and identity
+controls, Uganda legal/regulatory approval for staked play, dispute and refund
+handling, accounting reconciliation, and an approved winner-disbursement flow.
+Collections only receives the stakes; it does not pay the winner automatically.

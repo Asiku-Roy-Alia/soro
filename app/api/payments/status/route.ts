@@ -1,53 +1,62 @@
 import { NextResponse } from "next/server";
+import { MatchError } from "../../../server/matches.ts";
+import { reconcileBoundPayment } from "../../../server/payments.ts";
+import { isMomoReference, MomoError } from "../../../server/mtn-momo.ts";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
-    const input = (await request.json()) as { txRef?: string };
-    if (!input.txRef || !/^SORO-[A-Za-z0-9-]+$/.test(input.txRef)) {
+    const input = (await request.json()) as {
+      matchId?: string;
+      token?: string;
+      referenceId?: string;
+    };
+    if (
+      !input.matchId ||
+      !input.token ||
+      !input.referenceId ||
+      !isMomoReference(input.referenceId)
+    ) {
       return NextResponse.json(
-        { ok: false, message: "A valid SORO transaction reference is required." },
+        { ok: false, message: "A valid seat and MTN reference are required." },
         { status: 400 }
       );
     }
 
-    const encryptionKey = process.env.SILICON_PAY_ENCRYPTION_KEY;
-    if (!encryptionKey) {
-      return NextResponse.json(
-        { ok: false, message: "The live Silicon Pay key is not configured." },
-        { status: 503 }
-      );
-    }
-
-    const statusBase =
-      process.env.SILICON_PAY_STATUS_ENDPOINT ||
-      "https://silicon-pay.com/transaction_status";
-    const providerResponse = await fetch(
-      `${statusBase.replace(/\/$/, "")}/${encodeURIComponent(input.txRef)}`,
+    const payment = await reconcileBoundPayment(
+      input.matchId,
+      input.token,
+      input.referenceId
+    );
+    return NextResponse.json({
+      ok: true,
+      live: true,
+      provider: "MTN MoMo",
+      status: payment.status,
+      funded: payment.status === "SUCCESSFUL",
+      reason:
+        payment.status === "SUCCESSFUL"
+          ? undefined
+          : "Approve the request on the payer phone.",
+    });
+  } catch (error) {
+    const status =
+      error instanceof MatchError
+        ? error.status
+        : error instanceof MomoError && error.status >= 400 && error.status < 500
+        ? error.status
+        : 502;
+    return NextResponse.json(
       {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ encryption_key: encryptionKey }),
-        signal: AbortSignal.timeout(20_000),
-      }
-    );
-    const body = await providerResponse.text();
-    let providerData: Record<string, unknown>;
-    try {
-      providerData = JSON.parse(body) as Record<string, unknown>;
-    } catch {
-      providerData = { status: "UNKNOWN", message: body };
-    }
-
-    return NextResponse.json(
-      { ok: providerResponse.ok, live: true, ...providerData },
-      { status: providerResponse.ok ? 200 : 502 }
-    );
-  } catch {
-    return NextResponse.json(
-      { ok: false, message: "The live transaction status could not be checked." },
-      { status: 502 }
+        ok: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "The MTN MoMo payment status could not be checked.",
+      },
+      { status }
     );
   }
 }
