@@ -172,8 +172,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <i />
           </span>
           <span className="brand-text">
-            <b>SORO</b>
-            <span>Traditional Lugbara board game</span>
+            <b>SORO GAME</b>
           </span>
         </div>
         <div className="topbar-actions">
@@ -189,8 +188,17 @@ function Shell({ children }: { children: React.ReactNode }) {
       {children}
 
       <footer>
-        <p>SORO · A traditional Lugbara game · Built for self-hosting</p>
-        <span>MTN MoMo Collections adapter included</span>
+        <p>
+          © 2026{" "}
+          <a href="https://tavekconsults.com/" target="_blank" rel="noreferrer">
+            Tavek Technologies Ltd
+          </a>
+          . All rights reserved.
+        </p>
+        <span>
+          SORO celebrates a traditional Lugbara board game and its cultural
+          heritage.
+        </span>
       </footer>
 
       {showRules && <RulesModal onClose={() => setShowRules(false)} />}

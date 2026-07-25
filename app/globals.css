@@ -247,7 +247,7 @@ h3 {
   font-family: var(--font-display);
   font-size: var(--fs-xl);
   font-weight: 500;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.12em;
 }
 
 .brand-text span {
@@ -1865,6 +1865,18 @@ footer {
 
 footer p {
   margin: 0;
+}
+
+footer a {
+  color: var(--ink-2);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+footer a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 @keyframes fade-in {

@@ -9,17 +9,23 @@ export async function generateMetadata(): Promise<Metadata> {
   const imageUrl = `${protocol}://${host}/og.png`;
 
   return {
-    title: "SORO — Traditional Lugbara Board Game",
+    title: "Soro Game",
+    applicationName: "Soro Game",
+    creator: "Tavek Technologies Ltd",
+    publisher: "Tavek Technologies Ltd",
     description:
       "Play SORO locally: lift, sow, relay and capture across a traditional four-row Lugbara board.",
+    icons: {
+      icon: "/icon.svg",
+    },
     openGraph: {
-      title: "SORO — Follow Your Left",
+      title: "Soro Game",
       description: "A traditional Lugbara board game, rebuilt for multiplayer.",
       images: [{ url: imageUrl, width: 1536, height: 1024, alt: "SORO board game" }],
     },
     twitter: {
       card: "summary_large_image",
-      title: "SORO — Traditional Lugbara Board Game",
+      title: "Soro Game",
       description: "Lift the beads. Follow your left.",
       images: [imageUrl],
     },
