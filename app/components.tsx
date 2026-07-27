@@ -5,19 +5,6 @@ import { PLAYER_COLOUR, PLAYER_NAME, pitKey, type PitRef, type Player, type RowN
 export const ownerForRow = (row: RowName): Player =>
   row === "A" || row === "B" ? "black" : "white";
 
-/** Row A and C are sown right-to-left; B and D left-to-right. */
-export const ROW_ARROW: Record<RowName, string> = {
-  A: "←",
-  B: "→",
-  C: "←",
-  D: "→",
-};
-
-export const ROUTE: Record<Player, string> = {
-  black: "B1→B8 · A8→A1",
-  white: "C8→C1 · D1→D8",
-};
-
 /**
  * Phyllotaxis packing: beads spiral outward from the centre of the hole, so a
  * pit with three beads reads differently from one with eleven.
@@ -25,9 +12,36 @@ export const ROUTE: Record<Player, string> = {
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
 export function beadSlots(count: number) {
-  const spread = Math.max(count, 6);
+  const smallLayouts: Record<number, Array<[number, number]>> = {
+    1: [[50, 50]],
+    2: [
+      [35, 48],
+      [65, 52],
+    ],
+    3: [
+      [50, 30],
+      [34, 64],
+      [66, 64],
+    ],
+    4: [
+      [34, 34],
+      [66, 34],
+      [34, 66],
+      [66, 66],
+    ],
+  };
+  const small = smallLayouts[count];
+  if (small) {
+    return small.map(([x, y], index) => ({
+      x,
+      y,
+      rot: (index * 61) % 360,
+    }));
+  }
+
+  const spread = Math.max(count, 7);
   return Array.from({ length: count }, (_, index) => {
-    const radius = Math.sqrt((index + 0.5) / spread) * 29;
+    const radius = Math.sqrt((index + 0.65) / spread) * 35;
     const angle = index * GOLDEN_ANGLE;
     return {
       x: 50 + radius * Math.cos(angle),
@@ -38,7 +52,7 @@ export function beadSlots(count: number) {
 }
 
 export const beadSize = (count: number) =>
-  count > 10 ? "19%" : count > 6 ? "23%" : "27%";
+  count > 10 ? "15%" : count > 6 ? "18%" : count > 4 ? "21%" : "24%";
 
 export type PreviewKind = "path" | "landing" | "capture" | null;
 
@@ -125,7 +139,7 @@ export function Pit({
       </span>
       {locked && (
         <span className="pit-lock" aria-hidden="true">
-          ✕
+          ×
         </span>
       )}
     </button>
@@ -210,15 +224,16 @@ export function Rail({
         </strong>
         <span>{sublabel}</span>
       </span>
-      <span className="rail-route">{ROUTE[player]}</span>
       {won ? (
         <span className="rail-state rail-state--won">Winner</span>
       ) : thinking ? (
-        <span className="rail-state rail-state--think">Thinking…</span>
+        <span className="rail-state rail-state--think">Thinking</span>
       ) : hand > 0 ? (
         <span className="rail-state rail-state--hand">{hand} in hand</span>
       ) : active ? (
-        <span className="rail-state rail-state--move">To move</span>
+        <span className="rail-state rail-state--move">
+          {PLAYER_NAME[player]}&apos;s move
+        </span>
       ) : (
         <span className="rail-state rail-state--wait">Waiting</span>
       )}

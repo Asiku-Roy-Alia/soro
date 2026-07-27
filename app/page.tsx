@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -15,7 +16,7 @@ import {
   type PitRef,
   type Player,
 } from "./game-engine";
-import { Basket, Pit, ROW_ARROW, Rail, ownerForRow } from "./components";
+import { Basket, Pit, Rail, ownerForRow } from "./components";
 import { Lobby } from "./lobby";
 import { SeatPayment } from "./seat-payment";
 import { useSoro, type Session } from "./use-soro";
@@ -53,6 +54,37 @@ const formatTime = (seconds: number) =>
   ).padStart(2, "0")}`;
 
 const noopSubscribe = () => () => {};
+
+type ResultOutcome = "win" | "lose" | "neutral";
+
+function playOutcomeTone(outcome: ResultOutcome) {
+  try {
+    const context = new AudioContext();
+    const notes =
+      outcome === "lose"
+        ? [392, 311, 247]
+        : [523, 659, 784, 1047];
+
+    notes.forEach((frequency, index) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const startsAt = context.currentTime + index * 0.13;
+      oscillator.type = outcome === "lose" ? "triangle" : "sine";
+      oscillator.frequency.setValueAtTime(frequency, startsAt);
+      gain.gain.setValueAtTime(0.0001, startsAt);
+      gain.gain.exponentialRampToValueAtTime(0.12, startsAt + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startsAt + 0.24);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(startsAt);
+      oscillator.stop(startsAt + 0.25);
+    });
+
+    window.setTimeout(() => void context.close(), 1000);
+  } catch {
+    // Browsers may block audio when the winning move came from another device.
+  }
+}
 
 /**
  * True only after hydration. Everything below this gate reads the URL and
@@ -139,6 +171,8 @@ function App() {
 function Shell({ children }: { children: React.ReactNode }) {
   const theme = useSyncExternalStore(subscribeTheme, readTheme, serverTheme);
   const [showRules, setShowRules] = useState(false);
+  const [showDonate, setShowDonate] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
 
   const toggleTheme = () => {
     const next: Theme = readTheme() === "dark" ? "light" : "dark";
@@ -176,12 +210,43 @@ function Shell({ children }: { children: React.ReactNode }) {
           </span>
         </div>
         <div className="topbar-actions">
-          <button className="ghost-button" onClick={toggleTheme}>
-            {theme === "dark" ? "Day" : "Night"}
+          <button
+            className="ghost-button donate-button"
+            onClick={() => setShowDonate(true)}
+          >
+            Donate
           </button>
-          <button className="ghost-button" onClick={() => setShowRules(true)}>
-            Rules
-          </button>
+          <div className="settings-wrap">
+            <button
+              className="icon-button"
+              onClick={() => setShowSettings((visible) => !visible)}
+              aria-expanded={showSettings}
+              aria-label="Open settings"
+            >
+              <span aria-hidden="true">⚙</span>
+              <span className="icon-button-label">Settings</span>
+            </button>
+            {showSettings && (
+              <div className="settings-popover">
+                <button
+                  onClick={() => {
+                    toggleTheme();
+                    setShowSettings(false);
+                  }}
+                >
+                  {theme === "dark" ? "Use day theme" : "Use night theme"}
+                </button>
+                <button
+                  onClick={() => {
+                    setShowRules(true);
+                    setShowSettings(false);
+                  }}
+                >
+                  Game rules
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -202,6 +267,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       </footer>
 
       {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+      {showDonate && <DonateModal onClose={() => setShowDonate(false)} />}
     </>
   );
 }
@@ -211,6 +277,8 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
 
   // Derived rather than stored, so finishing a match cannot race an effect.
   const [dismissedResult, setDismissedResult] = useState(false);
+  const [showDashboard, setShowDashboard] = useState(false);
+  const announcedWinner = useRef<Player | null>(null);
   const showResult = Boolean(soro.winner) && !dismissedResult;
 
   const columns = Array.from({ length: 8 }, (_, index) => index + 1);
@@ -242,7 +310,7 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
         ? `You · ${PLAYER_COLOUR[player]}`
         : `${PLAYER_COLOUR[player]} beads`;
     }
-    return `${PLAYER_COLOUR[player]} beads`;
+    return player === "black" ? "Rows A and B" : "Rows C and D";
   };
 
   const presenceFor = (player: Player) => {
@@ -258,6 +326,29 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
         ? "black"
         : "white"
       : null;
+
+  const viewerSeat: Player | null =
+    session.mode === "computer"
+      ? session.humanSeat
+      : session.mode === "online"
+      ? session.seat
+      : null;
+  const resultOutcome: ResultOutcome =
+    !soro.winner || !viewerSeat
+      ? "neutral"
+      : soro.winner === viewerSeat
+      ? "win"
+      : "lose";
+
+  useEffect(() => {
+    if (!soro.winner) {
+      announcedWinner.current = null;
+      return;
+    }
+    if (!soro.soundOn || announcedWinner.current === soro.winner) return;
+    announcedWinner.current = soro.winner;
+    playOutcomeTone(resultOutcome);
+  }, [resultOutcome, soro.soundOn, soro.winner]);
 
   const waiting = session.mode === "online" && soro.remote?.status === "waiting";
   const unpaidSeat =
@@ -296,7 +387,7 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
       }
     : soro.firstTurns[soro.turn]
     ? {
-        title: `Opening run — row ${innerRow(soro.turn)}`,
+        title: `Opening run: row ${innerRow(soro.turn)}`,
         body: `${PLAYER_NAME[soro.turn]}'s first run must begin in row ${innerRow(
           soro.turn
         )}. The pair splits left and right, then the three on the left are lifted.`,
@@ -368,7 +459,6 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
                 <div className={`pit-row pit-row--${row}`} key={row}>
                   <span className="row-tag" aria-hidden="true">
                     {row}
-                    <em>{ROW_ARROW[row]}</em>
                   </span>
                   {columns.map((column) => {
                     const pit: PitRef = { row, column };
@@ -441,43 +531,52 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
                 : soro.thinking
                 ? "The opponent is thinking"
                 : soro.animating
-                ? `${seatName(soro.turn)} is sowing`
-                : `${seatName(soro.turn)} to move`}
+                ? `${PLAYER_NAME[soro.turn]} is sowing`
+                : `${PLAYER_NAME[soro.turn]}'s move`}
             </strong>
             <p>{soro.phase}</p>
           </div>
           <div className="status-controls">
-            <label className="label" htmlFor="speed">
-              Pace
-            </label>
-            <select
-              id="speed"
-              value={soro.speed}
-              onChange={(event) =>
-                soro.setSpeed(event.target.value as "natural" | "quick")
-              }
-              disabled={soro.animating}
-            >
-              <option value="natural">Natural</option>
-              <option value="quick">Quick</option>
-            </select>
-            <button
-              className="ghost-button"
-              aria-pressed={soro.previewOn}
-              onClick={() => {
-                soro.setPreviewOn(!soro.previewOn);
-                soro.clearPreview();
-              }}
-            >
-              Preview
-            </button>
-            <button
-              className="ghost-button"
-              aria-pressed={soro.soundOn}
-              onClick={() => soro.setSoundOn(!soro.soundOn)}
-            >
-              {soro.soundOn ? "Sound on" : "Sound off"}
-            </button>
+            <details className="game-settings">
+              <summary className="ghost-button">
+                <span aria-hidden="true">⚙</span> Settings
+              </summary>
+              <div className="game-settings-popover">
+                <label htmlFor="speed">
+                  <span className="label">Move pace</span>
+                  <select
+                    id="speed"
+                    value={soro.speed}
+                    onChange={(event) =>
+                      soro.setSpeed(event.target.value as "natural" | "quick")
+                    }
+                    disabled={soro.animating}
+                  >
+                    <option value="natural">Natural</option>
+                    <option value="quick">Quick</option>
+                  </select>
+                </label>
+                <button
+                  className="settings-option"
+                  aria-pressed={soro.previewOn}
+                  onClick={() => {
+                    soro.setPreviewOn(!soro.previewOn);
+                    soro.clearPreview();
+                  }}
+                >
+                  Move preview
+                  <span>{soro.previewOn ? "On" : "Off"}</span>
+                </button>
+                <button
+                  className="settings-option"
+                  aria-pressed={soro.soundOn}
+                  onClick={() => soro.setSoundOn(!soro.soundOn)}
+                >
+                  Sound
+                  <span>{soro.soundOn ? "On" : "Off"}</span>
+                </button>
+              </div>
+            </details>
             {session.mode !== "online" && (
               <button
                 className="ghost-button"
@@ -505,7 +604,23 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
         {soro.error && <p className="form-error">{soro.error}</p>}
       </section>
 
-      <aside className="dashboard">
+      <aside
+        className={`dashboard ${showDashboard ? "dashboard--open" : ""}`}
+      >
+        <button
+          className="dashboard-summary"
+          onClick={() => setShowDashboard((visible) => !visible)}
+          aria-expanded={showDashboard}
+        >
+          <span>
+            <b>Match details</b>
+            <small>
+              {soro.stats.moves} moves, {formatTime(soro.elapsed)}
+            </small>
+          </span>
+          <span aria-hidden="true">{showDashboard ? "−" : "+"}</span>
+        </button>
+        <div className="dashboard-content">
         <section className="panel panel--turn">
           <div className="panel-head">
             <span className="label">Match</span>
@@ -518,7 +633,11 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
             />
             <span>
               <strong>{seatName(soro.winner ?? soro.turn)}</strong>
-              <small>{soro.winner ? "wins the match" : "to move"}</small>
+              <small>
+                {soro.winner
+                  ? "wins the match"
+                  : `${PLAYER_NAME[soro.turn]}'s move`}
+              </small>
             </span>
           </div>
           <span className="label">Beads in play</span>
@@ -601,6 +720,7 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
           <strong>{coach.title}</strong>
           <p>{coach.body}</p>
         </section>
+        </div>
       </aside>
 
       {unpaidSeat && session.mode === "online" && (
@@ -614,19 +734,38 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
       )}
 
       {soro.winner && showResult && (
-        <div className="result" role="presentation">
+        <div
+          className={`result result--${resultOutcome}`}
+          role="presentation"
+        >
           <section
             className="result-card"
             role="dialog"
             aria-modal="true"
             aria-labelledby="result-title"
           >
+            <button
+              className="result-close"
+              onClick={() => setDismissedResult(true)}
+              aria-label="Close result and view the final board"
+            >
+              ×
+            </button>
             <div className="result-crown">
+              <span className="result-emblem" aria-hidden="true">
+                {resultOutcome === "lose" ? "○" : "★"}
+              </span>
               <span
                 className={`bead-swatch bead-swatch--${soro.winner}`}
                 aria-hidden="true"
               />
-              <h2 id="result-title">{seatName(soro.winner)} wins</h2>
+              <h2 id="result-title">
+                {resultOutcome === "win"
+                  ? "You Win"
+                  : resultOutcome === "lose"
+                  ? "You Lose"
+                  : `${PLAYER_NAME[soro.winner]} Wins`}
+              </h2>
               <p>{soro.phase}</p>
             </div>
             <div className="result-body">
@@ -651,7 +790,7 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
                   less confirmed provider charges
                 </div>
               )}
-              {session.mode !== "online" ? (
+              {session.mode !== "online" && (
                 <button
                   className="primary-button"
                   onClick={() => {
@@ -661,16 +800,18 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
                 >
                   Play again
                 </button>
-              ) : (
-                <button className="primary-button" onClick={onLeave}>
-                  Back to the lobby
-                </button>
               )}
               <button
                 className="primary-button primary-button--ghost"
                 onClick={() => setDismissedResult(true)}
               >
                 Look at the final board
+              </button>
+              <button
+                className="result-exit"
+                onClick={onLeave}
+              >
+                Exit game
               </button>
             </div>
           </section>
@@ -698,9 +839,8 @@ function RulesModal({ onClose }: { onClose: () => void }) {
           <li>
             <b>Set</b>
             <p>
-              Two players use 32 holes, A1–D8. Every hole begins with two beads.
-              Player A is Black and owns rows A and B; Player B is White and owns
-              rows C and D.
+              Two players use 32 holes, A1 through D8. Every hole begins with
+              two beads. Black owns rows A and B. White owns rows C and D.
             </p>
           </li>
           <li>
@@ -754,6 +894,58 @@ function RulesModal({ onClose }: { onClose: () => void }) {
         <button className="primary-button" onClick={onClose}>
           Return to the board
         </button>
+      </section>
+    </div>
+  );
+}
+
+function DonateModal({ onClose }: { onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const number = "+256768145805";
+
+  const copyNumber = async () => {
+    try {
+      await navigator.clipboard.writeText(number);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <section
+        className="modal donate-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="donate-title"
+      >
+        <button
+          className="modal-close"
+          onClick={onClose}
+          aria-label="Close donation"
+        >
+          ×
+        </button>
+        <span className="label">Support SORO</span>
+        <h2 id="donate-title">Help the game keep growing.</h2>
+        <p className="modal-copy">
+          Send any amount by Mobile Money to the number below. Thank you for
+          supporting this Lugbara game.
+        </p>
+        <label className="donate-number">
+          <span className="label">Mobile Money number</span>
+          <input readOnly value="+256 768 145 805" onFocus={(event) => event.target.select()} />
+        </label>
+        <button className="primary-button" onClick={copyNumber}>
+          {copied ? "Number copied" : "Copy number"}
+        </button>
+        <a
+          className="primary-button primary-button--ghost donate-call"
+          href={`tel:${number}`}
+        >
+          Open phone
+        </a>
       </section>
     </div>
   );

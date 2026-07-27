@@ -231,7 +231,7 @@ export const clearFirstTurnBit = (flags: number, side: Side) =>
 
 export const BOTH_FIRST_TURNS = 0b11;
 
-/** Exact transposition key: 32 cells plus side to move plus the opening flags. */
+/** Exact transposition key: 32 cells, moving side and the opening flags. */
 export function positionKey(cells: Cells, side: Side, flags: number): string {
   return String.fromCharCode(...cells, side, flags);
 }

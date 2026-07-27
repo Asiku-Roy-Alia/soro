@@ -20,7 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     openGraph: {
       title: "Soro Game",
-      description: "A traditional Lugbara board game, rebuilt for multiplayer.",
+      description: "A traditional Lugbara board game for two players.",
       images: [{ url: imageUrl, width: 1536, height: 1024, alt: "SORO board game" }],
     },
     twitter: {

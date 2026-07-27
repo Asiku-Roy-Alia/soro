@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Mark a seat funded. The client sends the reference it collected against, but
- * the confirmation is fetched from the provider here — the client's opinion of
+ * the confirmation is fetched from the provider here. The client's opinion of
  * whether it paid is never sufficient.
  */
 export async function POST(

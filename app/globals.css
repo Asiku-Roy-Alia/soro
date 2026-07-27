@@ -1,5 +1,5 @@
 /* ============================================================
-   SORO — design tokens
+   SORO design tokens
    One accent, one highlight, one alarm. No text below 11px.
    ============================================================ */
 
@@ -57,7 +57,7 @@
   --alarm: #b1482a;
   --alarm-soft: rgba(177, 72, 42, 0.13);
 
-  /* Board — a physical object, identical in both themes */
+  /* Board: a physical object, identical in both themes */
   --wood: #a8623d;
   --wood-2: #82452a;
   --wood-edge: #4a2517;
@@ -75,7 +75,7 @@
    The same token set is applied twice on purpose: once for people whose system
    asks for dark and who have not overridden it, and once for an explicit
    choice. CSS has no way to share a declaration block across a media query
-   boundary, so the values are duplicated rather than resolved in JavaScript —
+   boundary, so the values are duplicated rather than resolved in JavaScript,
    which is what keeps the first paint free of any flash. */
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -260,6 +260,69 @@ h3 {
   align-items: center;
   display: flex;
   gap: var(--s2);
+}
+
+.settings-wrap {
+  position: relative;
+}
+
+.icon-button {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  color: var(--ink-2);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: var(--fs-lg);
+  gap: 7px;
+  justify-content: center;
+  min-height: 38px;
+  padding: 6px 12px;
+}
+
+.icon-button-label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.settings-popover,
+.game-settings-popover {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-lg);
+  min-width: 210px;
+  padding: var(--s2);
+  position: absolute;
+  right: 0;
+  z-index: 30;
+}
+
+.settings-popover {
+  top: calc(100% + 8px);
+}
+
+.settings-popover button,
+.settings-option {
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-sm);
+  color: var(--ink-2);
+  cursor: pointer;
+  display: flex;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  justify-content: space-between;
+  padding: 10px;
+  text-align: left;
+  width: 100%;
+}
+
+.settings-popover button:hover,
+.settings-option:hover {
+  background: var(--surface-2);
+  color: var(--ink);
 }
 
 .ghost-button {
@@ -585,7 +648,7 @@ h3 {
 }
 
 /* ============================================================
-   Stage — board first, dashboard beside it
+   Stage: board first, dashboard beside it
    ============================================================ */
 
 .stage {
@@ -694,7 +757,7 @@ h3 {
   border-radius: var(--r-md);
   display: grid;
   gap: var(--s3);
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   opacity: 0.5;
   padding: var(--s2) var(--s3);
   transition: opacity 200ms var(--ease), background 200ms var(--ease);
@@ -743,15 +806,6 @@ h3 {
 .rail-identity span {
   color: var(--ink-3);
   font-size: var(--fs-xs);
-}
-
-.rail-route {
-  color: var(--ink-3);
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  white-space: nowrap;
 }
 
 .rail-state {
@@ -1002,12 +1056,6 @@ h3 {
   line-height: 1;
 }
 
-.row-tag em {
-  font-size: var(--fs-2xs);
-  font-style: normal;
-  opacity: 0.75;
-}
-
 /* ---------- Pits ---------- */
 
 .pit {
@@ -1077,7 +1125,7 @@ h3 {
 }
 
 /* The route just sown, fading toward the oldest hole. Only ever present while a
-   run is animating, when no pit is enabled — so it cannot clash with the
+   run is animating, when no pit is enabled, so it cannot clash with the
    playable ring above. */
 .pit--trail::before {
   border: 2px solid #ffd98a;
@@ -1130,7 +1178,7 @@ h3 {
   }
 }
 
-/* Beads inside a pit — phyllotaxis scatter, positioned from JS */
+/* Beads inside a pit: phyllotaxis scatter, positioned from JS */
 .bead-bed {
   inset: 0;
   pointer-events: none;
@@ -1248,6 +1296,39 @@ h3 {
   gap: var(--s2);
 }
 
+.game-settings {
+  position: relative;
+}
+
+.game-settings summary {
+  align-items: center;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 6px;
+  list-style: none;
+}
+
+.game-settings summary::-webkit-details-marker {
+  display: none;
+}
+
+.game-settings-popover {
+  bottom: calc(100% + 8px);
+  display: grid;
+  gap: var(--s1);
+}
+
+.game-settings-popover label {
+  display: grid;
+  gap: 5px;
+  padding: 8px 10px;
+}
+
+.settings-option span {
+  color: var(--accent);
+  font-size: var(--fs-xs);
+}
+
 .status-controls select {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1276,11 +1357,19 @@ h3 {
    ============================================================ */
 
 .dashboard {
+  display: block;
+  position: sticky;
+  top: var(--s4);
+}
+
+.dashboard-summary {
+  display: none;
+}
+
+.dashboard-content {
   display: flex;
   flex-direction: column;
   gap: var(--s3);
-  position: sticky;
-  top: var(--s4);
 }
 
 .panel {
@@ -1340,7 +1429,7 @@ h3 {
   opacity: 0.75;
 }
 
-/* Material census — the eval bar */
+/* Material census: the eval bar */
 .census-bar {
   border-radius: 99px;
   display: flex;
@@ -1519,13 +1608,34 @@ h3 {
 }
 
 .result-card {
+  animation: result-rise 420ms var(--ease);
   background: var(--surface);
   border-radius: var(--r-xl);
   box-shadow: var(--shadow-lg);
   max-width: 430px;
   overflow: hidden;
+  position: relative;
   text-align: center;
   width: 100%;
+}
+
+.result-close {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.18);
+  border: 0;
+  border-radius: 50%;
+  color: currentColor;
+  cursor: pointer;
+  display: flex;
+  font-size: var(--fs-xl);
+  height: 36px;
+  justify-content: center;
+  line-height: 1;
+  position: absolute;
+  right: var(--s3);
+  top: var(--s3);
+  width: 36px;
+  z-index: 2;
 }
 
 .result-crown {
@@ -1534,10 +1644,32 @@ h3 {
   padding: var(--s5) var(--s5) var(--s4);
 }
 
+.result--win .result-crown {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.25), transparent 42%),
+    linear-gradient(160deg, #24835f, #0e4e38);
+  color: #fff;
+}
+
+.result--lose .result-crown {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.12), transparent 42%),
+    linear-gradient(160deg, #9f4935, #552317);
+  color: #fff6ef;
+}
+
+.result-emblem {
+  animation: emblem-pop 520ms var(--ease);
+  display: block;
+  font-size: 38px;
+  line-height: 1;
+  margin-bottom: var(--s2);
+}
+
 .result-crown .bead-swatch {
-  height: 46px;
-  margin: 0 auto var(--s3);
-  width: 46px;
+  height: 34px;
+  margin: 0 auto var(--s2);
+  width: 34px;
 }
 
 .result-crown h2 {
@@ -1593,6 +1725,44 @@ h3 {
   font-family: var(--font-display);
   font-size: var(--fs-xl);
   font-weight: 500;
+}
+
+.result-exit {
+  background: transparent;
+  border: 0;
+  color: var(--ink-3);
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  margin-top: var(--s3);
+  padding: 9px 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@keyframes result-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes emblem-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.35) rotate(-18deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.18) rotate(4deg);
+  }
+  100% {
+    transform: scale(1) rotate(0);
+  }
 }
 
 /* ============================================================
@@ -1867,6 +2037,31 @@ footer p {
   margin: 0;
 }
 
+.donate-number {
+  display: grid;
+  gap: var(--s2);
+  margin-bottom: var(--s3);
+}
+
+.donate-number input {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  font-family: var(--font-num);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 14px;
+  text-align: center;
+  width: 100%;
+}
+
+.donate-call {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+
 footer a {
   color: var(--ink-2);
   font-weight: 700;
@@ -1902,9 +2097,14 @@ footer a:hover {
   }
 
   .dashboard {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    display: block;
     position: static;
+  }
+
+  .dashboard-content {
+    display: grid;
+    gap: var(--s3);
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   }
 
   .board-frame {
@@ -1917,69 +2117,160 @@ footer a:hover {
     --s6: 20px;
   }
 
+  .stage {
+    gap: var(--s3);
+    padding: var(--s2) 0 var(--s5);
+  }
+
   .brand-text span {
     display: none;
   }
 
   .topbar {
-    flex-wrap: wrap;
+    padding: 9px 12px;
+  }
+
+  .brand-mark {
+    height: 34px;
+    width: 34px;
+  }
+
+  .brand-text b {
+    font-size: var(--fs-lg);
+  }
+
+  .icon-button {
+    border-radius: 50%;
+    height: 38px;
+    padding: 0;
+    width: 38px;
+  }
+
+  .icon-button-label {
+    display: none;
+  }
+
+  .donate-button {
+    padding: 8px 12px;
   }
 
   .table {
-    padding: var(--s3) var(--s2);
+    border-left: 0;
+    border-radius: 0;
+    border-right: 0;
+    box-shadow: none;
+    gap: 6px;
+    padding: var(--s2) 0 var(--s3);
+  }
+
+  .table-bar,
+  .rail,
+  .status,
+  .table > .form-error {
+    margin-left: 10px;
+    margin-right: 10px;
+  }
+
+  .table-bar {
+    padding-bottom: 2px;
   }
 
   /* Baskets move under the board so pits keep a usable size */
   .table-body {
+    column-gap: var(--s2);
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--s2);
   }
 
   .board-frame {
     grid-column: 1 / -1;
+    max-width: none;
     order: -1;
+    width: 100%;
+  }
+
+  .basket--black {
+    margin-left: 10px;
+  }
+
+  .basket--white {
+    margin-right: 10px;
   }
 
   .basket-trough {
     border-radius: 10px 10px 22px 22px;
-    min-height: 78px;
+    min-height: 62px;
   }
 
   .board {
-    border-width: 6px;
-    border-radius: var(--r-lg);
-    padding: 6px 8px 10px;
+    border-left-width: 4px;
+    border-radius: 10px;
+    border-right-width: 4px;
+    border-top-width: 5px;
+    border-bottom-width: 5px;
+    gap: 3px;
+    padding: 4px 3px 6px;
   }
 
   .pit-row,
   .board-scale {
-    gap: 4px;
-    grid-template-columns: 18px repeat(8, minmax(0, 1fr));
+    gap: 2px;
+    grid-template-columns: 14px repeat(8, minmax(0, 1fr));
   }
 
   .pit {
-    min-height: 34px;
+    min-height: 0;
   }
 
-  /* At 34px a hole cannot give a legible numeral a corner of its own, so the
-     cluster is drawn tighter and the badge is pushed out into the gap. */
   .bead-bed {
-    inset: 20%;
+    inset: 2%;
   }
 
   .bead-count {
     border-radius: 5px;
-    bottom: -6%;
+    bottom: -4%;
+    font-size: 9px;
     min-width: 13px;
     padding: 1px 3px;
-    right: -6%;
+    right: -4%;
+  }
+
+  .board-ridge {
+    height: 4px;
+    left: 7px;
+    right: 7px;
+  }
+
+  .pit-row--B {
+    margin-bottom: 4px;
+  }
+
+  .pit-row--C {
+    margin-top: 4px;
+  }
+
+  .row-tag {
+    font-size: var(--fs-xs);
   }
 
   .rail {
+    gap: var(--s2);
     grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: 7px 9px;
   }
 
-  .rail-route {
-    display: none;
+  .rail .bead-swatch {
+    height: 26px;
+    width: 26px;
+  }
+
+  .rail-identity strong {
+    font-size: var(--fs-md);
+  }
+
+  .rail-state {
+    font-size: 9px;
+    padding: 5px 7px;
   }
 
   .status {
@@ -1987,7 +2278,69 @@ footer a:hover {
   }
 
   .status-controls {
-    justify-content: flex-end;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .game-settings-popover {
+    left: 0;
+    right: auto;
+  }
+
+  .dashboard {
+    margin: 0 10px;
+  }
+
+  .dashboard-summary {
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    color: var(--ink);
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    padding: var(--s3);
+    text-align: left;
+    width: 100%;
+  }
+
+  .dashboard-summary span:first-child {
+    display: grid;
+    gap: 1px;
+  }
+
+  .dashboard-summary small {
+    color: var(--ink-3);
+    font-size: var(--fs-xs);
+  }
+
+  .dashboard-summary > span:last-child {
+    font-size: var(--fs-xl);
+  }
+
+  .dashboard-content {
+    display: none;
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: var(--s2);
+  }
+
+  .dashboard--open .dashboard-content {
+    display: grid;
+  }
+
+  .result {
+    padding: var(--s3);
+  }
+
+  .result-card {
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+  }
+
+  .result-crown,
+  .result-body {
+    padding: var(--s4);
   }
 
   .modal {

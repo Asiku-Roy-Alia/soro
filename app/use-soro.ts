@@ -42,7 +42,7 @@ export type Session =
  *
  * They are looked up from the document rather than held in refs. Refs would
  * have to be created by the component and passed in, and the React Compiler
- * cannot then prove that writing to the nodes behind them is safe — it reports
+ * cannot then prove that writing to the nodes behind them is safe, so it reports
  * every field of the hook's return as a ref access. There is exactly one board
  * on the page, the lookups only run inside the animation loop (a couple per
  * second), and the markup already carries the attributes.
@@ -155,7 +155,7 @@ function describeOutcome(plan: MovePlan, player: Player): string {
     return `${pitKey(plan.captureGate)} is empty, so that column is protected.`;
   }
   if (plan.landing.row === innerRow(player)) return "Nothing opposite to take.";
-  return "Ended in the outer row — no capture.";
+  return "Ended in the outer row. No capture.";
 }
 
 export function useSoro(session: Session) {
@@ -179,7 +179,7 @@ export function useSoro(session: Session) {
   const [trail, setTrail] = useState<string[]>([]);
   const [hand, setHand] = useState(0);
   const [phase, setPhase] = useState(
-    "Player B opens the match from any hole in row C."
+    "White opens the match from any hole in row C."
   );
   const [preview, setPreviewState] = useState<Preview | null>(null);
   const [previewOn, setPreviewOn] = useState(true);
@@ -468,7 +468,9 @@ export function useSoro(session: Session) {
       if (eliminated) {
         setWinner(player);
         setEndReason("eliminated");
-        setPhase(`${PLAYER_NAME[player]} wins — ${PLAYER_NAME[next]} has no beads left.`);
+        setPhase(
+          `${PLAYER_NAME[player]} wins. ${PLAYER_NAME[next]} has no beads left.`
+        );
       } else {
         setTurn(next);
         const opening = firstTurns[next]
@@ -556,7 +558,7 @@ export function useSoro(session: Session) {
             ? `${PLAYER_NAME[otherPlayer(match.winner)]} resigned. ${
                 PLAYER_NAME[match.winner]
               } wins.`
-            : `${PLAYER_NAME[match.winner]} wins — no beads left.`
+            : `${PLAYER_NAME[match.winner]} wins. No beads left.`
         );
       } else if (match.status === "waiting") {
         setPhase("Waiting for an opponent to join with the match code.");
@@ -564,7 +566,7 @@ export function useSoro(session: Session) {
         setPhase(
           `${move.captured > 0 ? `${move.captured} beads taken.` : "No capture."} ${
             PLAYER_NAME[match.turn]
-          } to move.`
+          }'s move.`
         );
         playSound("turn");
       } else {
@@ -803,7 +805,7 @@ export function useSoro(session: Session) {
     setPreviewState(null);
     setHand(0);
     setError("");
-    setPhase("Player B opens the match from any hole in row C.");
+    setPhase("White opens the match from any hole in row C.");
     setStartedAt(Date.now());
     setElapsed(0);
   }, [hideBead, isOnline]);

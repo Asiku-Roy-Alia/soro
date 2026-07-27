@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { PLAYER_COLOUR, PLAYER_NAME, type Player } from "./game-engine";
+import { PLAYER_NAME, type Player } from "./game-engine";
 import { AI_LEVELS, type RemoteMatch, type Session } from "./use-soro";
 
 const STAKE = 500;
@@ -130,7 +130,7 @@ export function Lobby({
         <h1>Choose your table</h1>
         <p>
           A traditional Lugbara board game of lifting, sowing and capture. Learn
-          it against the machine, then take on someone across the room or across
+          it against AI, then take on someone across the room or across
           the country.
         </p>
       </div>
@@ -154,7 +154,7 @@ export function Lobby({
             <span className="mode-icon mode-icon--cpu" aria-hidden="true">
               ⚙
             </span>
-            <strong>Play the computer</strong>
+            <strong>Play against AI</strong>
             <p>
               Four opponents, from one that barely looks ahead to one that
               searches fourteen moves deep.
@@ -214,7 +214,7 @@ export function Lobby({
                   aria-pressed={humanSeat === seat}
                 >
                   <i className={`bead-swatch bead-swatch--${seat}`} />
-                  {PLAYER_NAME[seat]} · {PLAYER_COLOUR[seat]}
+                  {PLAYER_NAME[seat]}
                   {seat === "white" && <em>opens</em>}
                 </button>
               ))}
@@ -249,7 +249,7 @@ export function Lobby({
               <p className="lobby-copy">
                 Send this code to your opponent. You are seated as{" "}
                 <b>
-                  {PLAYER_NAME[created.seat]} · {PLAYER_COLOUR[created.seat]}
+                  {PLAYER_NAME[created.seat]}
                 </b>
                 {created.seat === "white"
                   ? ", so you open."

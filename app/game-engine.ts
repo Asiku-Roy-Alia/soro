@@ -40,8 +40,8 @@ export type MovePlan = {
 export const ROWS: RowName[] = ["A", "B", "C", "D"];
 
 export const PLAYER_NAME: Record<Player, string> = {
-  black: "Player A",
-  white: "Player B",
+  black: "Black",
+  white: "White",
 };
 
 export const PLAYER_COLOUR: Record<Player, string> = {
@@ -53,8 +53,7 @@ const makeRow = (row: RowName, columns: number[]): PitRef[] =>
   columns.map((column) => ({ row, column }));
 
 // Each route follows the player's own left, as seen from their seat.
-// Player A faces downward: B1 → B8 → A8 → A1.
-// Player B faces upward: C8 → C1 → D1 → D8.
+// Black faces downward and White faces upward.
 export const TRACKS: Record<Player, PitRef[]> = {
   black: [
     ...makeRow("B", [1, 2, 3, 4, 5, 6, 7, 8]),

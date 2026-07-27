@@ -20,7 +20,7 @@ import {
  * Clients send only the hole they lifted; every rule check, the resulting
  * board, and the capture count are computed here with the same engine the
  * interface uses. A client cannot invent a move, play out of turn, or claim a
- * capture it did not earn — which matters, because a staked match pays out on
+ * capture it did not earn. This matters because a staked match pays out on
  * the result stored in this table.
  */
 

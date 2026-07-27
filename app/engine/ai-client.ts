@@ -1,8 +1,8 @@
 /**
  * Main-thread handle on the search worker.
  *
- * If a Worker cannot be constructed — an old browser, a strict CSP, a
- * bundler that did not emit the chunk — the search is loaded on demand and run
+ * If a Worker cannot be constructed because of an old browser, a strict CSP,
+ * or a bundler that did not emit the chunk, the search is loaded on demand and run
  * inline instead. The opponent still plays; it just blocks while it thinks.
  */
 

@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 
 /**
  * SQLite via Node's built-in driver: no native build step and nothing extra to
- * install on the host. Set SORO_DB_PATH to move the file somewhere durable;
+ * install on the host. Set SORO_DB_PATH to move the file somewhere durable.
  * it defaults to ./data/soro.db relative to the working directory.
  */
 
