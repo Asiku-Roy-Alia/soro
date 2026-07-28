@@ -978,9 +978,14 @@ h3 {
 
 /* ---------- The board ---------- */
 
+/* The height cap keeps the whole table in the fold on short windows. Both
+   constants are measured, not guessed: the board's true aspect is 1.754, and
+   the chrome above and below it inside .table comes to 279px. The earlier
+   1.62 / 330px pair under-estimated both, so the cap bound before the width
+   did and shrank the board on ordinary laptops for no reason. */
 .board-frame {
   margin-inline: auto;
-  max-width: min(100%, calc((100dvh - 330px) * 1.62));
+  max-width: min(100%, calc((100dvh - 285px) * 1.75));
   min-width: 0;
   width: 100%;
 }
@@ -2117,9 +2122,11 @@ footer a:hover {
     --s6: 20px;
   }
 
+  /* The board should not run into the bezel: keep a small margin either side
+     on phones. It costs a couple of pixels of hole diameter and is worth it. */
   .stage {
     gap: var(--s3);
-    padding: var(--s2) 0 var(--s5);
+    padding: var(--s2) 10px var(--s5);
   }
 
   .brand-text span {
