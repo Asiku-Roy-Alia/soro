@@ -211,6 +211,10 @@ export function useSoro(session: Session) {
   const animatedPly = useRef(0);
   const draining = useRef(false);
   const pendingRemote = useRef<RemoteMatch | null>(null);
+  /** Highest match version already folded in, from either transport. */
+  const lastVersion = useRef(-1);
+  /** Poll cadence: brisk while the stream is not delivering, idle when it is. */
+  const pollEvery = useRef(1500);
 
   const isOnline = session.mode === "online";
   const aiSeat: Player | null =
@@ -585,8 +589,16 @@ export function useSoro(session: Session) {
     reconcileRef.current = reconcile;
   }, [reconcile]);
 
-  /** Serialise incoming states: only ever one animation at a time. */
+  /**
+   * Serialise incoming states: only ever one animation at a time.
+   *
+   * The same state now arrives from two sources, the event stream and the
+   * poller, so anything at or below the last version handled is dropped. That
+   * makes a redundant poll free rather than a re-render.
+   */
   const enqueueRemote = useCallback((match: RemoteMatch) => {
+    if (match.version <= lastVersion.current) return;
+    lastVersion.current = match.version;
     pendingRemote.current = match;
     if (draining.current) return;
     draining.current = true;
@@ -605,6 +617,10 @@ export function useSoro(session: Session) {
 
   useEffect(() => {
     if (session.mode !== "online") return;
+    // A different match: nothing seen yet, nothing animated yet.
+    lastVersion.current = -1;
+    animatedPly.current = 0;
+
     let cancelled = false;
     let source: EventSource | null = null;
     let retry: ReturnType<typeof setTimeout> | null = null;
@@ -617,6 +633,8 @@ export function useSoro(session: Session) {
       source.addEventListener("state", (event) => {
         if (cancelled) return;
         setConnection("live");
+        // The stream is delivering, so the poller only needs to be a heartbeat.
+        pollEvery.current = 20_000;
         try {
           enqueueRemote(JSON.parse((event as MessageEvent).data) as RemoteMatch);
         } catch {
@@ -628,7 +646,8 @@ export function useSoro(session: Session) {
       });
       source.addEventListener("error", () => {
         if (cancelled) return;
-        setConnection("lost");
+        // Hand the game back to the poller until the stream recovers.
+        pollEvery.current = 1500;
         source?.close();
         retry = setTimeout(connect, 2500);
       });
@@ -639,6 +658,53 @@ export function useSoro(session: Session) {
       cancelled = true;
       source?.close();
       if (retry) clearTimeout(retry);
+    };
+  }, [enqueueRemote, session]);
+
+  /**
+   * Polling fallback.
+   *
+   * The event stream is the fast path, but it cannot be relied on everywhere.
+   * LiteSpeed and Passenger buffer streamed responses, and Passenger may run
+   * several application processes, so a move written by one process never
+   * reaches a stream held open by another. Polling sidesteps both: the
+   * database is the shared truth and any process can read it.
+   *
+   * While the stream is delivering, this idles at one request every 20s as a
+   * heartbeat. When the stream is silent it takes over at 1.5s, which is what
+   * carries the game on hosting where streaming does not survive.
+   */
+  useEffect(() => {
+    if (session.mode !== "online") return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const tick = async () => {
+      if (cancelled) return;
+      try {
+        const response = await fetch(
+          `/api/match/${session.matchId}?token=${encodeURIComponent(session.token)}`,
+          { cache: "no-store" }
+        );
+        const data = (await response.json()) as {
+          ok?: boolean;
+          match?: RemoteMatch;
+        };
+        if (!cancelled && data.ok && data.match) {
+          // A working poll is a live match, whatever the stream is doing.
+          setConnection("live");
+          enqueueRemote(data.match);
+        }
+      } catch {
+        // Offline or a blip; the next tick tries again.
+      }
+      if (!cancelled) timer = setTimeout(tick, pollEvery.current);
+    };
+
+    timer = setTimeout(tick, 800);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
     };
   }, [enqueueRemote, session]);
 

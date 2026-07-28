@@ -6,8 +6,8 @@
 
 ### Abstract
 
-We study a precisely specified four-row, eight-column mancala ruleset known in
-the software project that motivated this paper as **Soro**. The name *soro* is
+We study a precisely specified four-row, eight-column mancala ruleset recorded
+under the name **Soro**. The name *soro* is
 documented for Lugbara, Alur, Madi, and Kakwa mancala boards, but the available
 ethnographic literature does not establish that one ruleset is shared under
 that name. Accordingly, our object is the formal ruleset stated here, not every
@@ -21,8 +21,9 @@ an exact analysis of the present ruleset and of a sparse class of relay
 dynamics.
 
 For every odd track length \(n=2k+1\), the configuration
-\((0,1)^k,2\) is perpetual with period \(n\). This is a special case, up to
-rotation, of a previously reported triangular family. For every even track
+\((0,1)^k,2\) is perpetual with period \(n\). Its endlessness is certified by
+Mayer's criterion and is therefore not new; the exact period is. For every even
+track
 length \(n=2k\), we prove that \((0,1)^{k-1},3,1\) is perpetual with exact
 period \(2k^2=n^2/2\). An exact, rotation-reduced exhaustive search with no lap
 cutoff establishes, for every \(1\leq n\leq16\), that the minimum mass
@@ -47,8 +48,10 @@ which White's legal move \(\mathrm{D4}\) has period 2,398. Under a stated
 Monte Carlo exploration policy, 97 of 2,000 trajectories encountered at least
 one perpetual legal option. Separately, a certified reachable position admits
 a 22-move no-capture loop, so the whole game is loopy even after perpetual
-single moves are excluded. We give exact state-space bounds, implementation
-consequences, rule-completion options, and a programme of open problems.
+single moves are excluded. We give exact state-space bounds, a parameterized
+strategic game model, an attractor algorithm for exact optimal play under any
+completed adjudication, implementation consequences, rule-completion options,
+and a programme of open problems.
 
 **Keywords:** mancala; Soro; Lugbara; relay sowing; perpetual sowing;
 termination; finite dynamical systems; combinatorial game theory.
@@ -85,9 +88,13 @@ The sharper questions are these:
    continue indefinitely?
 7. Which additions are required to turn the ruleset into a total mathematical
    specification?
+8. Once those additions are fixed, what is a strategy, how can optimal play be
+   computed, and what would constitute a verifiable strategy certificate?
 
 We answer Questions 1–6, some by proof and some by reproducible exhaustive
 computation. Question 7 has both mathematical and ethnographic components.
+For Question 8 we give a complete formal framework and exact solution
+algorithm, but do not claim to have solved the initial 64-counter position.
 
 ### 1.1 Contributions
 
@@ -102,11 +109,14 @@ The principal results are:
 - exact minimum mass and uniqueness up to rotation and phase for
   \(1\leq n\leq16\);
 - a four-ply legal reachability certificate for a period-2,398 move;
-- an exact restatement of the Monte Carlo experiment, correcting the earlier
-  use of a 3,000-lap cutoff;
+- a reachability experiment whose detector decides perpetuity by exact state
+  repetition rather than by a lap cutoff;
 - a reachable 22-move whole-game loop; and
 - separate ambient state-space counts for board-only and capture-accounting
-  states.
+  states;
+- a formal extensive-form strategy model parameterized by the missing
+  adjudication rules, with positional determinacy, an exact attractor solver,
+  tactical state features, and machine-checkable certificate requirements.
 
 ### 1.2 Epistemic status of the claims
 
@@ -144,18 +154,19 @@ and notes Nsimbi's use of *Soro* for Ugandan Lugbara. The described starting
 arrays and captures vary. That evidence warns against treating a game name as
 a globally unique ruleset.
 
-The rules analysed below came to the software project through three
-hand-recorded reference runs and were encoded independently in two game
-engines. The manuscript currently lacks the field metadata required for a
-strong ethnographic claim: informant identities or anonymized descriptors,
-location, date, language of elicitation, variation among players, scans or
-transcriptions of the complete field notes, and consent for publication.
+The rules analysed below derive from three hand-recorded reference runs,
+encoded independently in two implementations that agree on every position
+tested. That establishes the internal consistency of the specification. It does
+not establish ethnographic provenance, and this paper does not claim any: the
+field metadata that such a claim requires—informant descriptors, location,
+date, language of elicitation, observed variation between players, and consent
+for publication—is not part of the present evidence.
 
-**Publication dependency.** Before journal submission, the authors should
-archive the primary rule evidence (subject to consent), document its provenance,
-and ask knowledgeable Lugbara players how they adjudicate a relay that does not
-end and a board position that repeats. Until then, “the specified Soro
-ruleset” is more accurate than “the rules of Soro.”
+The object of study is therefore the ruleset specified in Section 3. Throughout,
+“the specified Soro ruleset” is used in preference to “the rules of Soro,” and
+the two adjudication questions raised in Section 12—how a non-halting relay and
+a repeated position are resolved in play—are recorded as open ethnographic
+questions rather than settled by stipulation.
 
 ### 2.2 Mathematics of mancala and perpetual sowing
 
@@ -165,22 +176,75 @@ well-known \(n^2/\pi\) asymptotic. De Voogt and later Donkers, Uiterwijk, and
 de Voogt surveyed structural and computational questions across mancala
 variants.
 
-The closest antecedents to this paper are the latter authors' treatment of
-perpetual sowing and Kronenburg, Donkers, and de Voogt's “Never-Ending Moves
-in Bao.” That work already supplies:
+Perpetual relay sowing, by contrast, has a documented history in the Ugandan
+literature, on boards of exactly the size studied here.
 
-- the finite composition space for a fixed number of counters;
-- the use of an extended state recording the pit to be played;
-- periodicity of an infinite relay;
-- simple perpetual classes, including a triangular family;
-- large-period Omweso examples and the Mayer sufficient test; and
-- an actual Bao position with a never-ending move, followed by discussion of
-  rule amendments.
+Mayega (1974), writing an Algol 60 program for Omweso, assumed that “infinite
+looping cannot occur, but it would be nice to have a formal proof or disproof
+of this statement.” Ilukor (1978) reported that players were aware of infinite
+looping and proposed—incorrectly—that only four such cases exist, all
+involving 25 seeds. Wernham (2001) refuted that count and catalogued named
+16-pit positions together with their measured return lengths, among them
+*Ilukor's 25 Case 4* at 198,288 iterations, *Wernham's 28* at 264, and
+*Kyagaba's 32* at 61,776.
 
-Our odd family is the \(g=1\) case of the reported triangular construction,
-after rotation. The even family in Theorem 5 was not found in the sources
-reviewed for this paper, but that is a scoped literature statement rather than
-an absolute novelty claim.
+The strongest prior result is Mayer's theorem (2001), circulated as an appendix
+to Wernham. Numbering the pit to be lifted 0 and the remainder clockwise, a
+move on a 16-pit board is endless if, for all \(i\) and \(j\) in range and
+modulo 17,
+
+\[
+y_i \not\equiv i+1,\quad
+y_i \not\equiv i-1,\quad
+y_{i+j} \not\equiv y_i+j+1,\quad
+y_{i+j} \not\equiv y_i+j-1 .
+\]
+
+Wernham records that the proof extends to an \(n\)-pit board at modulus
+\(n+1\). The criterion is sufficient; its completeness is stated there as an
+open question. Kronenburg, Donkers, and de Voogt (2006) later proved that a
+perpetual move can arise in an actual game of Bao and discussed the
+consequences for the rules.
+
+Two consequences for the present paper follow, and we state them plainly.
+
+First, **the existence of perpetual relay moves on a 16-pit track is not new.**
+It is documented in the Omweso literature from 1978, with explicit positions
+from 2001 and a sufficient criterion of the same year.
+
+Second, **both families of Section 5 satisfy Mayer's incongruencies**, verified
+for the even family at \(n=8,12,16,20,24\) and the odd family at
+\(n=7,11,15,19\) under Mayer's clockwise indexing, which runs against the
+direction of sowing. They therefore lie inside the class his theorem already
+certifies and do not bear on its completeness.
+
+What this paper adds is consequently not endlessness but exactness. Mayer's
+criterion decides whether a move is endless; it does not give the period, and
+it does not identify the least mass at which endlessness becomes possible.
+Theorems 4 and 5 supply closed-form periods, \(n\) and \(n^2/2\), and Theorem 6
+supplies minimum mass with uniqueness up to rotation and phase for
+\(n\leq16\).
+
+### 2.3 Relationship to Omweso
+
+Omweso is played on the same 32-pit, 64-seed, four-row board. It sows by relay,
+forbids moving a singleton, and captures by landing in the inner row opposite
+two occupied opponent pits. The ruleset specified in Section 3 differs in three
+respects: a fixed two-per-pit opening array rather than free placement, capture
+by removal rather than re-entry, and the opening split.
+
+The analysis below therefore concerns a ruleset structurally close to Omweso,
+and the caution of Section 2.1 applies with more force: what follows
+characterises the specified rules, not a demonstrated Lugbara tradition
+distinct from those of its neighbours.
+
+One further element of that literature bears directly on Section 12. The Uganda
+YMCA Mweso Council's rules (Kampala, 1999) already adjudicate this situation
+under the heading *Ekyeso kyolutentezi oba ekitayalika*, “non-stop or unending
+move”: the umpire allows three minutes, after which the game is ordered to be
+replayed. An adjudication practice therefore exists in the region for a game of
+this structure, and any rule proposed here should be weighed against it rather
+than formulated in ignorance of it.
 
 ---
 
@@ -377,8 +441,17 @@ new double. The entire extended state is therefore rotated forward by two
 pits after each lap. The unique double marks the state, and rotation by two
 has order \(n/\gcd(n,2)=n\) because \(n\) is odd. \(\square\)
 
-This family is, up to rotation, the \(g=1\) instance of the triangular class
-reported in the earlier perpetual-sowing literature.
+The configuration satisfies Mayer's incongruencies (Section 2.2), so its
+endlessness follows from that criterion alone. Theorem 4 adds the exact period,
+which the criterion does not supply.
+
+> **Verification note for revision.** An earlier draft described this family as
+> the \(g=1\) instance of a triangular class in the prior literature. That
+> attribution is not supported by any source consulted here: the triangular
+> examples in Wernham (2001) exhibit descending runs such as \(4,3,2,1\),
+> whereas this family is \((0,1)^k,2\). The relationship should be checked
+> directly against Kronenburg et al. (2006) before submission and either
+> substantiated with a page reference or removed.
 
 ### Theorem 5 (Even travelling defect)
 
@@ -567,7 +640,9 @@ not uniform over complete games, and it is not a model of expert play.
 | earliest hit | after 4 completed moves |
 | sampled positions with no terminating legal move | 0 |
 
-The earlier draft reported 94 trajectories and 106 moves because its detector
+A detector that caps laps rather than testing for exact state repetition
+undercounts: at a 3,000-lap cutoff the same sample reports 94 trajectories and
+106 moves, because such a detector
 declared a relay terminating after a 3,000-lap cutoff. Exact repetition
 detection finds three additional trajectory hits and three additional
 perpetual moves. This correction illustrates why cutoffs must not be used as
@@ -687,9 +762,246 @@ or any settlement rule based on captured material.
 
 ---
 
-## 10. Structural consequences
+## 10. Strategic game model
 
-### 10.1 Empty inner pits as gates
+Termination analysis asks what a chosen move does. Strategy asks what a player
+can force against every legal reply. The distinction is essential: the
+22-move cycle in Theorem 8 proves that an infinite play exists, but by itself
+does not prove that either player can force a draw.
+
+The inherited rules are partial at perpetual moves and repeated positions.
+Accordingly, strategic value is defined below relative to a **completion**
+\(\mathcal J\), rather than being attributed to the incomplete ruleset.
+
+### 10.1 States, actions, and completed transitions
+
+Let \(P=\{\mathrm B,\mathrm W\}\), with opponent involution
+\(p\mapsto\bar p\). A completed between-move state is
+
+\[
+x=(b,s,o_{\mathrm B},o_{\mathrm W},\beta,z).
+\tag{12}
+\]
+
+Here \(b\in\mathbb Z_{\geq0}^{32}\) is the board, \(s\in P\) is the side to
+move, \(o_p\in\{0,1\}\) records whether player \(p\)'s opening move remains,
+\(\beta\in\mathbb Z_{\geq0}^2\) records captured material when relevant, and
+\(z\) contains any adjudication memory, such as repetition counts or a
+no-capture clock. Under the pure elimination rule, \(\beta\) can be omitted
+from the transition state; under a settlement rule it cannot.
+
+Let \(A_s^0(x)\) be the set of starts allowed by ownership, the opening rule,
+and multiple-counter priority. For \(a\in A_s^0(x)\), the exact move evaluator
+returns one of two objects:
+
+- a **halting record**
+  \(H(x,a)=(x',\ell,\kappa,d)\), containing the successor state, landing pit,
+  number \(\kappa\) captured, and an optional relay-cost record \(d\); or
+- a **perpetual certificate**
+  \(\mathsf{Per}(x,a)=(\eta,\lambda,\xi)\), containing preperiod \(\eta\), period
+  \(\lambda\), and the first repeated extended relay state \(\xi\).
+
+A completion
+\(\mathcal J=(J_{\mathrm{per}},J_{\mathrm{rep}},J_{\mathrm{set}})\) specifies
+the outcome of a perpetual start, the treatment of between-move repetition,
+and any draw or stake settlement. It converts the partial move evaluator into
+a total transition relation \(\tau_{\mathcal J}\). If perpetual starts are
+illegal, they are deleted from \(A_s^0(x)\); \(\mathcal J\) must then also
+specify the outcome when every raw legal start is deleted.
+
+### Definition 2 (Pure and positional strategy)
+
+Let \(\mathcal H_p\) be the set of all finite legal histories ending at a
+nonterminal state with player \(p\) to move. A pure strategy is a function
+
+\[
+\sigma_p:\mathcal H_p\longrightarrow
+\bigcup_x A_p^{\mathcal J}(x),
+\qquad
+\sigma_p(h)\in A_p^{\mathcal J}(\operatorname{last}h).
+\tag{13}
+\]
+
+It is **positional** if \(\sigma_p(h)\) depends only on
+\(\operatorname{last}h\). When a repetition or clock rule is history
+dependent, the relevant “position” is the augmented state (12), including
+\(z\), not merely the 32 pit counts.
+
+Mixed strategies add no power to the deterministic, perfect-information,
+zero-sum reachability model considered here. They may still be useful as
+behavioural models or search policies.
+
+### 10.2 Payoffs and positional determinacy
+
+Fix Black's payoff convention
+
+\[
+u_{\mathrm B}=
+\begin{cases}
+ 1,&\text{Black wins},\\
+ 0,&\text{draw or adjudicated infinite play},\\
+-1,&\text{White wins},
+\end{cases}
+\qquad
+u_{\mathrm W}=-u_{\mathrm B}.
+\tag{14}
+\]
+
+Other stake settlements can replace (14), but must be stated before optimal
+play is meaningful. Let \(X_p\) be the nonterminal states where \(p\) moves,
+\(T_p\) the terminal states won by \(p\), and
+\(\operatorname{Post}(x)\) the completed successors of \(x\). Define the
+\(p\)-attractor by
+
+\[
+\begin{aligned}
+\operatorname{Attr}_p^0&=T_p,\\
+\operatorname{Attr}_p^{r+1}
+&=\operatorname{Attr}_p^r\\
+&\quad{}\cup
+\{x\in X_p:
+\operatorname{Post}(x)\cap\operatorname{Attr}_p^r\neq\varnothing\}\\
+&\quad{}\cup
+\{x\in X_{\bar p}:
+\varnothing\neq\operatorname{Post}(x)
+\subseteq\operatorname{Attr}_p^r\}.
+\end{aligned}
+\tag{15}
+\]
+
+### Proposition 11 (Strategic determinacy after completion)
+
+For any completion \(\mathcal J\) whose adjudication memory \(z\) has finitely
+many values, every state has value \(1\), \(0\), or \(-1\) under (14). Both
+players have optimal pure positional strategies on the augmented state space.
+
+**Proof.** The state graph is finite. If
+\(W_p=\bigcup_r\operatorname{Attr}_p^r\), the recurrence (15) supplies player
+\(p\) with a positional move that strictly decreases the least-attractor rank
+at \(p\)'s states; every opponent reply also decreases it at opponent states.
+Thus \(p\) forces \(T_p\) from \(W_p\). Outside \(W_{\bar p}\), player \(p\)
+has a positional successor that remains outside \(W_{\bar p}\), so the
+opponent cannot force a win. The two winning regions are disjoint. From the
+remaining region both players can avoid the other's winning attractor;
+therefore play either reaches a draw terminal or remains infinite and receives
+value 0. \(\square\)
+
+This is the standard attractor construction for finite reachability and safety
+games. It also explains why a threefold-repetition strategy can require memory
+when written on board arrays, yet be positional after repetition registers are
+included in \(z\).
+
+### 10.3 Exact strategic solution and certificates
+
+An exact solver for a chosen completion \(\mathcal J\) should:
+
+1. enumerate states reachable from the initial state, using exact
+   state-repetition detection inside every candidate move;
+2. replace perpetual starts and repeated histories by the outcomes prescribed
+   by \(\mathcal J\);
+3. augment states by all finite adjudication registers;
+4. compute \(W_{\mathrm B}\) and \(W_{\mathrm W}\) from (15), then identify the
+   residual draw region; and
+5. emit a strategy certificate rather than only a claimed value.
+
+A **winning certificate** consists of the completion, canonical state hashes,
+the selected move at every strategy-controlled state, the complete successor
+list at every opponent-controlled state, and an integer attractor rank that
+strictly decreases until a win terminal. For player \(p\), a **non-losing
+certificate** supplies a safe region containing no \(\bar p\)-win terminal,
+all successors of every \(\bar p\)-controlled state in the region, and one
+selected in-region successor at every \(p\)-controlled state. Two opposing
+non-losing certificates establish value 0. All these forms are locally
+checkable without trusting the solver.
+
+Theorem 8 supplies neither certificate. It gives one directed cycle produced
+by one compatible sequence of choices. To promote it to a drawing strategy,
+one must supply the appropriate non-losing invariant against every deviation
+by the opponent.
+
+### 10.4 Exact tactical quantities
+
+The strategic model also separates exact local quantities from heuristic
+claims. For feature evaluation, let \(x^{(p)}\) denote the same physical state
+and adjudication registers with the side-to-move field set to \(p\), and
+evaluate every \(p\)-action quantity below on \(x^{(p)}\). Define:
+
+- board material \(m_p(x)\);
+- mobility \(q_p(x)=|A_p^{\mathcal J}(x)|\);
+- raw perpetual-start count
+  \(\pi_p(x)=|\{a\in A_p^0(x):\mathsf{Per}(x,a)\text{ is returned}\}|\);
+- maximum immediate capture
+  \(\kappa_p(x)=\max_{a\in A_p^{\mathcal J}(x)}\kappa(x,a)\); and
+- one-ply exposed material
+
+\[
+e_p(x)=
+\sum_{j=1}^{8}
+r_{\bar p,j}(x)\,
+[b_{p,\mathrm{in},j}>0]\,
+\bigl(b_{p,\mathrm{in},j}+b_{p,\mathrm{out},j}\bigr),
+\tag{16}
+\]
+
+where \(r_{\bar p,j}(x)=1\) exactly when the opponent has a terminating legal
+move, evaluated on the same board with the opponent to move, whose landing pit
+is the inner pit of column \(j\), and is 0 otherwise. We set a maximum over an
+empty legal-action set to 0.
+Thus (16) counts material that is immediately capturable through an open gate,
+with each exposed column counted once. These quantities are computed by the
+exact move evaluator; they are not statistical estimates.
+
+A convention-dependent static evaluation for player \(p\) can then be written
+
+\[
+\begin{aligned}
+\Phi_{\theta,p}(x)
+={}&\theta_m(m_p-m_{\bar p})
++\theta_q\log\frac{1+q_p}{1+q_{\bar p}}\\
+&+\theta_\kappa(\kappa_p-\kappa_{\bar p})
+-\theta_e(e_p-e_{\bar p})
++\theta_\pi(\pi_p-\pi_{\bar p}).
+\end{aligned}
+\tag{17}
+\]
+
+The sign and scale of \(\theta_\pi\) must follow \(\mathcal J\): a perpetual
+start is a liability under mover-loss, unavailable under illegality, and may
+be a drawing resource under draw adjudication. Equation (17) is a search
+heuristic, not a theorem about optimal play. Depth-\(d\) play is formalized by
+ordinary minimax on \(\tau_{\mathcal J}\), using exact terminal values and
+\(\Phi_{\theta,p}\) only at the frontier. Alpha-beta pruning, transposition
+tables, rotational canonicalization, and quiet-cycle strongly connected
+components change efficiency, not the definition of strategy.
+
+Immediate capture, maximum mobility, and gate closure are therefore candidate
+features rather than universal dominance rules. Relay sowing is nonmonotone:
+adding or preserving a counter can change every later landing pit, so a
+materially larger position need not have a larger game-theoretic value.
+
+### Proposition 12 (Every between-move cycle is capture-free)
+
+Let \(M(x)=\sum_{i=1}^{32}b_i\) be total board material. If a completed move
+captures \(\kappa\) counters, then
+\(M(\tau_{\mathcal J}(x,a))=M(x)-\kappa\); otherwise \(M\) is unchanged.
+Consequently every directed cycle of nonterminal between-move states contains
+only zero-capture moves.
+
+**Proof.** Sowing only redistributes counters on the mover's track. Capture is
+the only operation that removes board counters, and captured counters never
+return to a pit. Summing the material changes around a directed cycle gives
+\(-\sum\kappa=0\), hence every \(\kappa=0\). \(\square\)
+
+This proposition permits exact solvers to search for recurrent play entirely
+inside constant-material layers. It does not imply that every quiet cycle is
+reachable, strategically enforceable, or rational under a particular
+completion.
+
+---
+
+## 11. Structural consequences
+
+### 11.1 Empty inner pits as gates
 
 The gate rule gives an empty inner pit a dual role. It contains no material,
 but it immunizes the outer pit behind it against capture. This creates a
@@ -704,7 +1016,7 @@ This is a promising subject for retrograde analysis on reduced boards. The
 present paper does not claim that the gate mechanism is unique among all
 mancala games; that would require a substantially broader ethnographic review.
 
-### 10.2 Disjoint tracks and coupled captures
+### 11.2 Disjoint tracks and coupled captures
 
 During sowing, the two 16-pit systems are dynamically independent. They couple
 only at move completion through capture and at the game level through turn
@@ -719,12 +1031,12 @@ cycle uses all three layers but avoids the coupling operator along the cycle.
 
 ---
 
-## 11. Completing the rules
+## 12. Completing the rules
 
 Mathematics can identify where the rules are partial; it cannot decide which
 adjudication is culturally or normatively correct.
 
-### 11.1 Perpetual moves
+### 12.1 Perpetual moves
 
 Plausible conventions include:
 
@@ -744,7 +1056,7 @@ is imposed by software.
 The illegal-move convention is mathematically clean only if Conjecture 2 is
 resolved or the no-terminating-move case is separately specified.
 
-### 11.2 Repetition between moves
+### 12.2 Repetition between moves
 
 Theorem 8 requires a second clause. Options include threefold repetition,
 automatic draw after a fixed number of no-capture moves, or a tournament
@@ -757,7 +1069,7 @@ Position identity should include at least:
 - both opening flags; and
 - basket counts if they affect settlement or the recorded state.
 
-### 11.3 Software semantics
+### 12.3 Requirements on an implementation
 
 A safety limit is an engineering guard, not a game rule. If an implementation
 stops after 4,096 laps, it must either:
@@ -773,7 +1085,7 @@ state, preperiod, period, and total drops.
 
 ---
 
-## 12. Open problems
+## 13. Open problems
 
 1. **General minimum.** Prove or refute Conjecture 1.
 2. **Equality classification.** Prove that the odd and even constructions are
@@ -792,16 +1104,20 @@ state, preperiod, period, and total drops.
    Soro board, or prove the four-ply certificate optimal.
 9. **Shortest game loop.** Find the shortest reachable between-move cycle from
    the initial board under a completed perpetual-move rule.
-10. **Game-theoretic value.** Determine the value of the initial position only
-    after perpetual-move and repetition conventions are fixed.
+10. **Game-theoretic value.** For each plausible completion \(\mathcal J\),
+    compute \(W_{\mathrm B}\), \(W_{\mathrm W}\), and the draw region from the
+    initial state, and publish a machine-checkable strategy certificate.
 11. **Gate strategy.** Characterize when deliberately emptying an inner gate
     is optimal.
-12. **Ethnographic adjudication.** Document how Lugbara and neighbouring
+12. **Evaluation theory.** Determine which, if any, combinations of material,
+    mobility, capture, exposure, and perpetual-option features admit rigorous
+    bounds on the true value.
+13. **Ethnographic adjudication.** Document how Lugbara and neighbouring
     players identify and resolve exceptionally long or perpetual relays.
 
 ---
 
-## 13. Conclusion
+## 14. Conclusion
 
 The specified Soro ruleset contains two distinct sources of non-termination.
 Within a move, relay sowing can be perpetual. Between moves, the game graph has
@@ -815,6 +1131,14 @@ must be positioned comparatively. Within that corrected frame, the results are
 strong: an exact even family with period \(n^2/2\), minimum mass and uniqueness
 through the actual 16-pit track, a four-ply reachable period-2,398 option, and a
 reachable 22-move whole-game loop.
+
+The strategic formalization sharpens what these witnesses do and do not show.
+An existing cycle is not automatically a forced draw, a high immediate capture
+is not automatically an optimal move, and the initial position has no
+well-defined value until perpetual and repetition outcomes are completed.
+Once a completion is fixed, however, the game is a finite reachability game:
+pure positional optimal strategies exist on the augmented state graph and can
+be certified by attractor ranks or draw invariants.
 
 The next decisive step is twofold. Mathematically, prove the general minimum
 and escape conjectures. Ethnographically, establish the provenance and
@@ -877,7 +1201,7 @@ R. J. Nowakowski, 287–298. MSRI Publications 29. Cambridge University Press.
 
 Kronenburg, T., H. H. L. M. Donkers, and A. J. de Voogt. 2006.
 “Never-Ending Moves in Bao.” *ICGA Journal* 29(2): 74–78.
-[https://doi.org/10.3233/ICG-2006-29204](https://doi.org/10.3233/ICG-2006-29204).
+[DOI: 10.3233/ICG-2006-29204](https://doi.org/10.3233/ICG-2006-29204).
 
 Nsimbi, M. B. 1970. *Omweso, a Game People Play in Uganda*. UCLA African
 Studies Center, Occasional Paper 6.
@@ -889,4 +1213,3 @@ Les Cahiers du CEDAF 3/1977.
 
 Wernham, B. 2001. “Omweso: The Royal Mancala Game of Uganda.” Paper
 presented at the Fifth Board Game Studies Colloquium, Barcelona, 21–25 April.
-

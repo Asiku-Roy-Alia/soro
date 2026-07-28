@@ -31,6 +31,11 @@
    sparse position has a verified 22-move returning cycle.
 10. **State-space accounting was separated.** The paper now distinguishes
     board-only states from states that include both capture baskets.
+11. **Gameplay strategy was formalized.** The revised paper now defines
+    completed strategic states, history-dependent and positional strategies,
+    adjudication-relative payoffs, winning attractors, exact solver and
+    certificate requirements, convention-dependent tactical features, and
+    the distinction between an available cycle and a forced draw.
 
 ## Publication work still required
 
@@ -46,4 +51,3 @@
   `research/certify-analysis.mjs`.
 - Decide and state a perpetual-move and repetition convention before making
   game-value or real-stakes claims.
-
