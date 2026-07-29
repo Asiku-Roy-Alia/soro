@@ -370,7 +370,7 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
         title: "Match over",
         body:
           session.mode === "online"
-            ? "The result is recorded on the server. Leave the table to start another."
+            ? "Your result has been saved. Leave the table to start another match."
             : "Undo the last move to look again, or start a fresh board.",
       }
     : waiting
@@ -787,7 +787,7 @@ function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
                 <div className="result-payout">
                   Winner settlement
                   <b>{(session.stake * 2).toLocaleString()} UGX</b>
-                  less confirmed provider charges
+                  Transaction fees may apply
                 </div>
               )}
               {session.mode !== "online" && (
@@ -833,7 +833,7 @@ function RulesModal({ onClose }: { onClose: () => void }) {
         <button className="modal-close" onClick={onClose} aria-label="Close rules">
           ×
         </button>
-        <span className="label">Rules reconstructed from your runs</span>
+        <span className="label">How to play SORO</span>
         <h2 id="rules-title">Follow the left of the player.</h2>
         <ol>
           <li>

@@ -144,8 +144,8 @@ export function Lobby({
             </span>
             <strong>Play another person</strong>
             <p>
-              Open a match, send the code, and play from two devices. Moves are
-              refereed by the server.
+              Open a match, send the code, and play from two devices. Every
+              move is checked against the rules.
             </p>
             <em>Online</em>
           </button>

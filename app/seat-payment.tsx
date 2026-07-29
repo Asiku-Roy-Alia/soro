@@ -34,7 +34,7 @@ export function SeatPayment({
 
   const pay = async () => {
     if (!/^(?:256\d{9}|467331234\d{2})$/.test(phone)) {
-      setError("Use 2567XXXXXXXX, or an MTN sandbox test number.");
+      setError("Use the Uganda format 2567XXXXXXXX.");
       return;
     }
     setError("");
@@ -172,8 +172,8 @@ export function SeatPayment({
 
         <small className="safety-note">
           SORO never asks for a PIN. MTN MoMo sends the approval prompt directly
-          to your phone, and your seat is only credited after our server
-          independently confirms the payment with MTN.
+          to your phone, and your seat is only credited after MTN confirms the
+          payment.
         </small>
       </section>
     </div>
